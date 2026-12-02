@@ -64,7 +64,20 @@ pub fn drive_of(path: &Path) -> String {
 
 /// SMP SM_DEFAULT_SCAN_PATHS_INITIALIZER (include/sm_paths.h) order, present drives only.
 pub fn default_scan_roots() -> Vec<String> {
+    scan_roots(&[])
+}
+
+/// The roots the scan walks: `scan_paths`, or every default when empty, without the roots on an
+/// empty USB/extended slot (a plain folder on the system disk there).
+pub fn scan_roots(scan_paths: &[String]) -> Vec<String> {
     let present = mounted_aliases();
+    let all = if scan_paths.is_empty() { all_default_roots() } else { scan_paths.to_vec() };
+    all.into_iter().filter(|r| root_present(r, &present)).collect()
+}
+
+/// Every default root, drive plugged in or not: /api/scanpath saves these, so a drive plugged in
+/// later is still scanned.
+pub fn all_default_roots() -> Vec<String> {
     let ext: Vec<String> = (0..EXT).map(|i| format!("/mnt/ext{i}")).collect();
     let usb: Vec<String> = (0..USB).map(|i| format!("/mnt/usb{i}")).collect();
     let mut all = vec!["/data/homebrew".to_string(), "/data/etaHEN/games".to_string()];
@@ -76,8 +89,14 @@ pub fn default_scan_roots() -> Vec<String> {
     all.extend(usb.iter().map(|m| format!("{m}/etaHEN/games")));
     all.extend(usb.iter().cloned());
     all.extend(ext.iter().cloned());
-    all.retain(|r| r.starts_with("/data/") || present.iter().any(|m| r == m || r.starts_with(&format!("{m}/"))));
     all
+}
+
+/// False for a root on a USB or extended slot with no drive in it (`present`: mounted_aliases).
+pub fn root_present(root: &str, present: &[String]) -> bool {
+    let on = |m: &String| root == m || root.starts_with(&format!("{m}/"));
+    let mut slots = (0..USB).map(|i| format!("/mnt/usb{i}")).chain((0..EXT).map(|i| format!("/mnt/ext{i}")));
+    slots.find(on).is_none_or(|m| present.contains(&m))
 }
 
 /// USB drives and the USB extended storage (/mnt/ext0) can be ejected; /mnt/ext1 is the M.2 slot

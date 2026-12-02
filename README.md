@@ -45,11 +45,8 @@ into `zstd` or `LZ4` asset packs) and `exfat`, `ffpkg`, `ffpfs` and `ffpfsc` ima
 
 ## Web UI
 
-The screens are Library, Install, Backports, Storage, Hidden, Files, Fan and Settings. The Hidden screen lists the
-games hidden through the `exclude` setting, with **Unhide**. The Files screen browses the scan folders: **Exclude**
-keeps a folder or file out of the scan, **Include** brings one back, even inside an excluded folder (the `include` setting).
-Each entry's **⋯** shows its size and has **Rename**, **Move** (within the same drive) and **Delete**. Kraken Mount never
-touches its own data, a mounted image or the game that is running.
+The screens are Library, Install, Backports, Storage, Hidden, Fan and Settings. The Hidden screen lists the
+games hidden through the `exclude` setting, with **Unhide**. Settings > Scan rules browses the scan folders: a switch before each name keeps a folder or file out of the scan or brings it back, even inside an excluded folder (the `include` setting), and a folder can be added as a scan path or a scan path removed.
 
 When a game crashes, its game sheet shows the last crash and a **Report** button that builds an issue
 report. Crashes are kept in `/data/krakenmount/crashes.json`.

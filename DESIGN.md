@@ -158,7 +158,7 @@ source and fsid seen at request time; the payload never unmounts the drive itsel
 A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arrays of strings; `#` comments.
 | Key | Default | Meaning |
 |---|---|---|
-| `scanpath` | (defaults above) | array of paths; replaces the default scan roots |
+| `scanpath` | (defaults above) | array of paths; replaces the default scan roots. A root on a USB or extended slot with no drive in it is skipped by the scan (`storage::root_present`) |
 | `exclude` | [] | array of absolute paths (trailing `/` trimmed, duplicates dropped); a source at an entry or under it (whole path components, `scan::excluded`) is skipped by the scan before duplicate detection, never listed or descended into (an excluded root is not opened) unless an `include` entry lies under it (see `include`): not in games, duplicates, errors or unstable, never built or registered. An excluded title that is still registered stays registered (as SMP removing a manual source). Edited by `/api/v1/manual/{add,remove}` and `/api/v1/games/uninstall` |
 | `include` | [] | array of absolute paths, same format as `exclude`; takes a path back from an `exclude` entry above it: the most specific entry of the two lists covering a path decides (most path components), `exclude` on a tie (so Hide of an included path still hides it). An entry not under any `exclude` entry changes nothing |
 | `inject_ampr` | true | copy `/data/krakenmount/ampr/*` on top of a folder game's fakelib; pkg games always get it (pkg mode exists only in ampr-emu-ng) (a change only refreshes `fakelib/`) |
@@ -685,6 +685,9 @@ pub struct Drive { pub mount: String, pub label: String, pub kind: &'static str 
 pub fn drives() -> Vec<Drive>;
 pub fn drive_of(path: &std::path::Path) -> String;          // mount of the drive holding path ("/data", "/mnt/usb0")
 pub fn default_scan_roots() -> Vec<String>;
+pub fn scan_roots(scan_paths: &[String]) -> Vec<String>;   // the roots the scan walks: scan_paths or the defaults, empty slots left out
+pub fn all_default_roots() -> Vec<String>;                  // the defaults for every USB/extended slot, plugged in or not
+pub fn root_present(root: &str, present: &[String]) -> bool; // false for a root on an empty USB/extended slot
 pub fn mounted_aliases() -> Vec<String>;                    // mounted /mnt/usbN and /mnt/extN
 pub fn ejectable(mount: &str) -> bool;                      // /mnt/usb0..7, /mnt/ext0
 
@@ -829,19 +832,6 @@ pub fn https_get(url: &str, max: usize) -> std::io::Result<Vec<u8>>;
 
 // web.rs (shared with install.rs: the source delete of install_delete_source)
 pub(crate) fn safe_delete_source(src: &scan::Source, roots: &[String]) -> Result<(), &'static str>; // inside a scan root, no symlink, the kind's file; Err: the reason
-
-// files.rs (the Files tab's rename, move and delete; checks ported from ps5-dump-forge's delete.rs)
-pub const OWN: [&str; 2] = ["/data/krakenmount", image::MOUNT_BASE];
-pub enum Error { Refused(String), Failed(String) } // code(): 409, 500
-pub fn clean(path: &str) -> Option<PathBuf>; // absolute, no `..`, rebuilt from its components
-pub struct Busy { pub mounted: Vec<PathBuf>, pub running: Vec<PathBuf> } // each with its own refusal: exclude a mounted image first, close a running game first
-pub fn refusal(path: &Path, verb: &str, busy: &Busy) -> Option<String>; // a link, not a file or folder, a drive's root, OWN, or a busy path (is, holds or is inside one; as typed and resolved)
-pub fn rename(path: &Path, name: &str, busy: &Busy) -> Result<PathBuf, Error>; // same folder, never over another entry (a case-only rename is fine)
-pub fn move_into(path: &Path, to: &Path, busy: &Busy) -> Result<PathBuf, Error>; // same st_dev only, never over an entry, into itself, OWN or a busy path
-pub fn delete(path: &Path, busy: &Busy) -> Result<(), Error>; // a folder with everything in it, links removed, not followed
-
-// image.rs (for files.rs)
-pub fn mounted() -> Vec<PathBuf>; // the image files recorded for each live mount under MOUNT_BASE
 ```
 
 ## Web API (`src/web.rs`, port 8097, served to `src/ui.html`)
@@ -968,20 +958,11 @@ answers, and two copies would scan at once. The install fails and its marker mea
   404 `not hidden` when it was not excluded, 400 for a path that is not absolute UTF-8, 500 when the save fails.
 - `POST /api/unhide-all` -> `exclude` emptied in one `change_settings` save, scan woken, 204; 404 when it was empty.
 - `POST /api/files`, body: an absolute folder path, empty = the scan roots that exist -> `{path, parent, entries: [{name, path, dir, size, link, excluded, included}], truncated}`
-  (the roots: `path` and `parent` null), a port of ps5-dump-forge's `listing::list_dir`: folders first, then by name, at most 10,000 entries, non-UTF-8 and
+  (the roots: `path` and `parent` null; `storage::scan_roots`, so a root on an empty USB/extended slot is left out), a port of ps5-dump-forge's `listing::list_dir`: folders first, then by name, at most 10,000 entries, non-UTF-8 and
   unreadable entries left out, a link listed by its own path (the one `exclude` sees), `excluded` = `scan::excluded`, `included` = the path's own `include` entry overrides an `exclude` entry above it (scanned now, skipped without it). 400 for a path that is not absolute
-  UTF-8, 404 when it does not exist, 500 for another read error. The Files tab: a folder's name opens it, the path above the list opens any folder on it, Up goes to `parent`, Main folders back to the roots, Circle/Backspace one folder back (to the roots from a scan root or a folder outside them, to the Library from the roots);
-  Exclude and Include call `/api/v1/manual/remove` and `/api/v1/manual/add` with the entry's path. Each row's More (⋯) opens a line with its size
-  (`/api/files/size`, asked when it opens) and Rename, Move and Delete: Rename asks the new name, Delete asks first and shows the size, Move
-  shows a banner while you open the target folder, then Move here. A refusal is shown above the list and changes nothing.
-- `POST /api/files/size` `{path}` -> `{bytes}`: a file's size, or `cache::du` of a folder (links not followed). 404 when it is gone.
-- `POST /api/files/rename` `{path, name}`, `/api/files/move` `{path, to}`, `/api/files/delete` `{path}` -> 204 (`files::rename`,
-  `files::move_into`, `files::delete`). Never touched: a link, a drive's root, `files::OWN`, and `busy` = `image::mounted()` plus the running
-  titles' `Source::origin` (a snapshot: a game launched right after is not in it). Move stays on one drive (same `st_dev`, as dump-forge): a
-  rename across drives can panic the kernel, and a copy needs a free space check, progress and cancel. Done: the `exclude` and `include`
-  entries at or under `path` move with it (a hidden game moved stays hidden), or go with a delete, in one `change_settings` save; the scan
-  is woken, so a moved game folder is found as moved. 400 for a bad body or path, 409 refused (nothing changed), 500 when the change failed
-  (a folder being deleted may be partly gone).
+  UTF-8, 404 when it does not exist, 500 for another read error. The view is Settings > Scan rules (Library & scan > Edit opens it at the main folders, ← Settings goes back): a folder's name opens it, the path above the list opens any folder on it, Up goes to `parent`, Main folders back to the roots, Browse drives (at the main folders) lists `state.drives`, Add as scan path inside a folder that is not a root, Remove scan path on each main folder row, a Scan switch before each name (on: scanned; a skipped name dimmed, "Skipped by the scan" or "Included back" under it); Circle/Backspace one folder back (to the roots from a scan root or a folder outside them, to Settings from the roots);
+  The switch calls `/api/v1/manual/add` (on) or `/api/v1/manual/remove` (off) with the entry's path.
+- `POST /api/scanpath` `{path, on}` -> 204: adds (`on`) or removes `path` (`exclude_entry`: absolute, no trailing `/`) in the effective scan paths (`scan_paths`, or `storage::all_default_roots()` when empty, so adding one path keeps the defaults, also for a drive plugged in later; ponytail: from then on the list is fixed, so a default added in a later release does not reach it), saved with `change_settings` (scan woken). Idempotent. 404 when an added path is not a folder, 409 `the last scan path` when a remove would leave no root that exists on a plugged-in drive (`root_present`), 400 for a bad body, 500 when the save fails.
 - `POST /api/backport/delete/<TID>` -> deletes the title's `backport` as the last scan recorded it (never a path
   from the request), 204. Guards of `lock_title` (404, 409 while a pass holds `State::work`, a game runs or the
   title builds); 404 `no backport`; 409 EPERM unless the path is that recorded backport, absolute without `..`,

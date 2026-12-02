@@ -16,7 +16,6 @@ mod cache;
 mod config;
 mod crash;
 mod fan;
-mod files;
 mod launch;
 mod net;
 mod register;
@@ -1049,7 +1048,7 @@ fn main() {
         // A hand edit of fan_on in config.toml: start the fan thread (it stops by itself).
         fan::sync(&state);
         state.busy.store(true, Ordering::SeqCst);
-        let roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
+        let roots = storage::scan_roots(&s.scan_paths);
         let r = scan::scan(&roots, &s.exclude, &s.include, s.backports, s.stability_wait_secs, install::busy_tid().as_deref(), &|t| s.ng_installed(t));
         let scan_ms = pass.elapsed().as_millis();
         if state.game_running() {

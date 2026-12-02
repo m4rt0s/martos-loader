@@ -677,10 +677,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         },
         ("POST", "/api/unhide") => unhide(state, body),
         ("POST", "/api/files") => files(state, body),
-        ("POST", "/api/files/size") => file_size(body),
-        ("POST", "/api/files/rename") => file_op(state, body, "rename"),
-        ("POST", "/api/files/delete") => file_op(state, body, "delete"),
-        ("POST", "/api/files/move") => file_op(state, body, "move"),
+        ("POST", "/api/scanpath") => scanpath(state, body),
         ("POST", "/api/hidden/delete") => delete_hidden(state, body),
         ("POST", "/api/unhide-all") => unhide_all(state),
         ("POST", p) if p.starts_with("/api/backport/delete/") => match delete_backport(state, &p["/api/backport/delete/".len()..]) {
@@ -1822,10 +1819,10 @@ fn delete_hidden(state: &State, body: &[u8]) -> Reply {
 /// At most this many entries in one /api/files answer (ps5-dump-forge's LIST_MAX).
 const LIST_MAX: usize = 10_000;
 
-/// POST /api/files, body = a folder (empty = the scan roots that exist): the Files tab's listing,
+/// POST /api/files, body = a folder (empty = the scan roots that exist): the Scan rules view's listing,
 /// a port of ps5-dump-forge's listing::list_dir. Folders first, then by name; non-UTF-8 and
-/// unreadable entries left out; each with `excluded` (scan::excluded) so the tab shows what the scan
-/// skips, and `included` when the entry's own `include` entry is what lets the scan see it. The tab
+/// unreadable entries left out; each with `excluded` (scan::excluded) so the view shows what the scan
+/// skips, and `included` when the entry's own `include` entry is what lets the scan see it. The view
 /// includes and excludes through /api/v1/manual/{add,remove}.
 /// ponytail: a link keeps its own path (the one the scan and `exclude` see), not its target's; a
 /// truncated listing is the first 10,000 the folder yields, sorted, not the first 10,000 by name.
@@ -1833,8 +1830,7 @@ fn files(state: &State, body: &[u8]) -> Reply {
     let Ok(path) = std::str::from_utf8(body) else { return reply(400, "text/plain", "path: expected UTF-8") };
     let (exclude, include, roots) = {
         let s = state.settings.lock().unwrap();
-        let roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
-        (s.exclude.clone(), s.include.clone(), roots)
+        (s.exclude.clone(), s.include.clone(), storage::scan_roots(&s.scan_paths))
     };
     let excluded = |p: &Path| crate::scan::excluded(p, &exclude, &include);
     // `included`: the entry is an `include` entry that overrides an `exclude` entry above it (scanned
@@ -1879,102 +1875,38 @@ fn files(state: &State, body: &[u8]) -> Reply {
         "truncated": truncated}).to_string())
 }
 
-/// POST /api/files/size `{path}` -> `{bytes}`: a file's size, or everything in a folder (cache::du,
-/// links not followed), for the Files tab to show before an action. 404 when it is gone.
-/// ponytail: a big folder on USB takes a while; asked one entry at a time, never for a listing.
-fn file_size(body: &[u8]) -> Reply {
+/// POST /api/scanpath `{path, on}` -> 204: adds or removes `path` in the scan paths (the Scan rules view).
+/// Edits the effective list (every default root when `scan_paths` is empty, so later drives stay scanned). 404 when an added path is not a
+/// folder, 409 when a remove would leave no root to show; idempotent.
+fn scanpath(state: &State, body: &[u8]) -> Reply {
     let Ok(b) = serde_json::from_slice::<Obj>(body) else { return reply(400, "text/plain", "expected a JSON object") };
-    let Some(path) = b.get("path").and_then(|v| v.as_str()).and_then(crate::files::clean) else {
-        return reply(400, "text/plain", "path: expected an absolute path");
+    let (Some(path), Some(on)) = (b.get("path").and_then(|v| v.as_str()).and_then(exclude_entry), b.get("on").and_then(|v| v.as_bool())) else {
+        return reply(400, "text/plain", "expected {path: an absolute path, on: bool}");
     };
-    let bytes = match fs::symlink_metadata(&path) {
-        Ok(m) if m.is_dir() => cache::du(&path),
-        Ok(m) => m.len(),
-        Err(e) => return reply(if e.kind() == std::io::ErrorKind::NotFound { 404 } else { 500 }, "text/plain", e.to_string()),
-    };
-    reply(200, "application/json", serde_json::json!({"bytes": bytes}).to_string())
-}
-
-/// The entries of `list` at or under `from`, moved under `to` (a rename or move), or dropped when
-/// `to` is None (a delete). True when the list changed. Never leaves a duplicate.
-fn follow_entries(list: &mut Vec<String>, from: &Path, to: Option<&Path>) -> bool {
-    let mut changed = false;
-    let mut out: Vec<String> = Vec::with_capacity(list.len());
-    for entry in list.drain(..) {
-        let entry = match (Path::new(&entry).strip_prefix(from), to) {
-            (Err(_), _) => entry,
-            (Ok(_), None) => {
-                changed = true;
-                continue;
-            }
-            (Ok(rest), Some(to)) => {
-                changed = true;
-                let moved = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
-                moved.to_string_lossy().into_owned()
-            }
-        };
-        if !out.contains(&entry) {
-            out.push(entry);
-        }
+    if on && !Path::new(&path).is_dir() {
+        return reply(404, "text/plain", "not a folder");
     }
-    *list = out;
-    changed
-}
-
-/// What /api/files/{rename,move,delete} never touch besides files::OWN: the images mounted now and the
-/// running games' sources (files::refusal).
-fn files_busy(state: &State) -> crate::files::Busy {
-    let running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
-    crate::files::Busy {
-        mounted: crate::image::mounted(),
-        running: running.iter().filter_map(|t| state.source(t)).map(|s| s.origin().to_path_buf()).collect(),
-    }
-}
-
-/// POST /api/files/rename `{path, name}` (a new name in the same folder), /api/files/move
-/// `{path, to}` (into the folder `to`, on the same drive) and /api/files/delete `{path}` (a file or
-/// a folder with everything in it, for good), from the Files tab. 204, or the
-/// refusal as text: 400 for a bad request, 409 when files::refusal says no, 500 when the change
-/// itself failed. The scan is woken, so a renamed game folder is found as moved.
-fn file_op(state: &State, body: &[u8], op: &str) -> Reply {
-    let Ok(b) = serde_json::from_slice::<Obj>(body) else { return reply(400, "text/plain", "expected a JSON object") };
-    let Some(path) = b.get("path").and_then(|v| v.as_str()).and_then(crate::files::clean) else {
-        return reply(400, "text/plain", "path: expected an absolute path");
-    };
-    let busy = files_busy(state);
-    // Ok(the new path), None for a delete.
-    let done = match op {
-        "rename" => {
-            let Some(name) = b.get("name").and_then(|v| v.as_str()) else { return reply(400, "text/plain", "name: expected a string") };
-            crate::files::rename(&path, name, &busy).map(Some)
+    let mut last = false;
+    let r = change_settings(state, &format!("scan path {path}"), |s| {
+        let mut list = if s.scan_paths.is_empty() { storage::all_default_roots() } else { s.scan_paths.clone() };
+        let changed = set_member(&mut list, &path, on);
+        // An empty list means the defaults again, so it is refused too.
+        if changed && !on && (list.is_empty() || !storage::scan_roots(&list).iter().any(|r| Path::new(r).is_dir())) {
+            last = true;
+            return false;
         }
-        "move" => {
-            let Some(to) = b.get("to").and_then(|v| v.as_str()).and_then(crate::files::clean) else {
-                return reply(400, "text/plain", "to: expected an absolute path");
-            };
-            crate::files::move_into(&path, &to, &busy).map(Some)
-        }
-        _ => crate::files::delete(&path, &busy).map(|()| None),
-    };
-    match done {
-        Ok(to) => {
-            match &to {
-                Some(to) => log!("{}: {op}d to {} from the Files tab", path.display(), to.display()),
-                None => log!("{}: deleted from the Files tab", path.display()),
-            }
-            // The exclude/include entries go with it (a hidden game moved stays hidden), or away
-            // with a delete; change_settings wakes the scan, a failed save is logged there.
-            let what = format!("{op} {}", path.display());
-            let follow = |s: &mut Settings| follow_entries(&mut s.exclude, &path, to.as_deref()) | follow_entries(&mut s.include, &path, to.as_deref());
-            if !matches!(change_settings(state, &what, follow), Ok(true)) {
-                state.wake();
+        s.scan_paths = list;
+        changed
+    });
+    match r {
+        _ if last => reply(409, "text/plain", "the last scan path"),
+        Ok(changed) => {
+            if changed {
+                log!("{path}: {} the scan paths from the web UI", if on { "added to" } else { "removed from" });
             }
             no_content()
         }
-        Err(why) => {
-            log!("{}: {op} from the Files tab: {why}", path.display());
-            reply(why.code(), "text/plain", why.to_string())
-        }
+        Err(e) => save_fail(e).text(),
     }
 }
 
