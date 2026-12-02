@@ -393,7 +393,8 @@ Stability (`stability_wait_seconds`, SMP sm_stability.c): a source whose younges
 under the wait is still being copied (a pkg: the file; a folder: the folder, `sce_sys/`,
 `sce_sys/param.json` and `eboot.bin` only; also a folder, pkg or image a running Files job writes or removes at, under
 or above it, `files::writing`, even with the wait off) and is skipped this pass (`ScanResult::unstable`, logged once until stable): not gone, so its entry,
-registration and cache stay, and a new one shows up once it is stable. A Purge waits until no
+registration and cache stay, and a new one shows up once it is stable. A moved source keeps its old entry
+too: `publish` finds it by path or by the unstable copy's title id (a folder's `param.json`). A Purge waits until no
 source is being copied (purge empties kept caches, and an unstable one would not rebuild that pass). A clock in the future counts as stable.
 An unstable source reserves its title id for duplicate detection (a pkg: the title id of an earlier cache of that path; a
 folder: its `param.json`, else that cache), so a copy in flight that would win keeps the other copy out (an unstable loser reserves nothing).
