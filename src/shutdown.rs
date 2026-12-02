@@ -1,7 +1,6 @@
-//! Console power-off/restart (#140, SMP sm_shellcore_flags.c + main.c teardown): our
-//! /system_ex/app/<TID> stacks, then our image mounts, go before the system unmounts everything.
-//! Also the UI's Stop (web.rs `/api/quit`). Rest mode (SMP sm_shellcore_flags.c + main.c sleep mode):
-//! mounts pause and what reads from an ejectable drive is released; after wake the scan remounts it.
+//! Console power-off/restart (#140, SMP sm_shellcore_flags.c + main.c teardown) and the UI's Stop:
+//! our /system_ex/app/<TID> stacks, then our image mounts, are released. Rest mode: mounts pause and
+//! what reads from an ejectable drive is released; after wake the scan remounts it.
 
 use crate::web::State;
 use std::collections::HashSet;
@@ -63,9 +62,8 @@ fn edge(prev: u64, cur: u64, sleeping: bool) -> Option<Edge> {
     }
 }
 
-/// Polls SceSystemStateMgrInfo every 100 ms: release_all once on entering SHUTDOWN_ON_GOING;
-/// sleep() on entering rest mode, the flag cleared RESUME_GRACE after the return to WORKING.
-/// The process stays: the launch watcher still unmounts a game's sandbox mounts at its exit.
+/// Polls SceSystemStateMgrInfo every 100 ms and acts on the edge into a state. The process stays
+/// at shutdown: the launch watcher still unmounts a game's sandbox mounts at its exit.
 fn watch(state: &State) {
     let mut ef: isize = 0;
     let rc = unsafe { sceKernelOpenEventFlag(&mut ef, b"SceSystemStateMgrInfo\0".as_ptr() as *const c_char) };
@@ -111,9 +109,8 @@ fn watch(state: &State) {
     }
 }
 
-/// Before rest mode (SMP request_runtime_sleep_mode + sm_game_lifecycle sleep cleanup): no new
-/// mount, USB-backed games killed and the sandbox drive aliases gone (launch::prepare_sleep), the
-/// Files job cancelled, then our stacks and image mounts on an ejectable drive released.
+/// SMP request_runtime_sleep_mode: no new mount, USB-backed games killed (launch::prepare_sleep),
+/// the Files job cancelled, then our stacks and image mounts on an ejectable drive released.
 fn sleep(state: &State) {
     SLEEPING.store(true, Ordering::SeqCst);
     crate::launch::log_rest_mode(true);
@@ -134,17 +131,14 @@ fn sleep(state: &State) {
     release(state, true);
 }
 
-/// Stops the scan loop (waits up to 3 s for its `work` lock), then takes our layers off every
-/// /system_ex/app/<TID> whose top is ours by main's `ours` rules (cache dir, scan roots, backports;
-/// register::unmount_title: never a foreign top, never MNT_FORCE, EBUSY left), skipping running
-/// titles, then releases the image mounts no title still uses (inner first).
+/// Stops the scan loop, then unmounts every /system_ex/app/<TID> that is ours by main's `ours`
+/// (never a foreign top, never MNT_FORCE, running titles skipped), then the unused image mounts.
 pub fn release_all(state: &State) {
     STOPPING.store(true, Ordering::SeqCst);
     release(state, false);
 }
 
-/// release_all's work; `usb_only` (rest mode): only the titles storage::usb_backed and the image
-/// mounts whose image file is on an ejectable drive.
+/// release_all's work; `usb_only` (rest mode): only what is on an ejectable drive.
 fn release(state: &State, usb_only: bool) {
     let what = if usb_only { "rest mode" } else { "shutdown" };
     let t0 = Instant::now();
@@ -161,7 +155,7 @@ fn release(state: &State, usb_only: bool) {
     let running: Vec<String> = state.running.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect();
     let roots = {
         let s = state.settings.lock().unwrap_or_else(|e| e.into_inner());
-        if s.scan_paths.is_empty() { crate::storage::default_scan_roots() } else { s.scan_paths.clone() }
+        crate::storage::owned_roots(&s.scan_paths)
     };
     let ours = |tid: &str, fstype: &str, from: &str| crate::ours(fstype, from, tid, &roots);
     // A mount under way finishes first; any later one is refused (register::refuse_stopping).

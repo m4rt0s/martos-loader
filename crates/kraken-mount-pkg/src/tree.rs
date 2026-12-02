@@ -1,12 +1,8 @@
-//! The inner filesystem's tree, walked through the mount the way the console walks it: the
-//! superblock at the metadata base, the inode table one block after it (390 inodes to a block),
-//! and one dirent stream per directory from `uroot` (inode 4) down. Ported from
-//! `ps5-dump-forge-fpkg/src/tree.rs` (walk) with the constants of ps5-dump-forge's vendored
-//! fpkg crate (`inner.rs`, `plan.rs`).
+//! The inner filesystem's tree, walked through the mount as the console does: superblock at the metadata base, inode table one block
+//! after (390 inodes to a block), one dirent stream per directory from `uroot` (inode 4). Ported from `ps5-dump-forge-fpkg/src/tree.rs`.
 //!
-//! Everything here is untrusted: counts are capped before anything is sized by them, every
-//! directory is entered once (a second visit is a cycle), and the walk stops at a fixed number
-//! of entries and of path bytes.
+//! Everything here is untrusted: counts are capped before sizing, every directory is entered once (a second visit is a cycle),
+//! and the walk stops at a fixed number of entries and path bytes.
 
 use alloc::collections::BTreeSet;
 use alloc::format;

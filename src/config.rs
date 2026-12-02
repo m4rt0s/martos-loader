@@ -217,7 +217,7 @@ fn num(v: &str) -> Result<u64, String> {
 /// Applies one key=value. Unknown keys are an error too.
 fn set(s: &mut Settings, key: &str, v: &str) -> Result<(), String> {
     match key {
-        "scanpath" if v.starts_with('/') => {
+        "scanpath" if v.starts_with('/') && !v.chars().any(char::is_control) => {
             // A repeated root would list every game in it again as its own duplicate.
             let v = v.trim_end_matches('/');
             let v = if v.is_empty() { "/" } else { v };
@@ -225,7 +225,7 @@ fn set(s: &mut Settings, key: &str, v: &str) -> Result<(), String> {
                 s.scan_paths.push(v.to_string());
             }
         }
-        "scanpath" => return Err(format!("expected an absolute path, got {v:?}")),
+        "scanpath" => return Err(format!("expected an absolute path without control characters, got {v:?}")),
         "exclude" | "include" if v.starts_with('/') && !v.chars().any(char::is_control) => {
             let v = v.trim_end_matches('/');
             let v = if v.is_empty() { "/" } else { v };
@@ -414,7 +414,7 @@ fn toml_value(v: &str) -> Result<Vec<String>, String> {
 }
 
 fn toml_quote(v: &str) -> String {
-    format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
+    format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\t', "\\t"))
 }
 
 /// Config text of the last parse; warnings are logged only when the text changed, since

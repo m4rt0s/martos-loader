@@ -23,9 +23,8 @@ const MAX_DESCRIPTOR: u64 = 384 << 20;
 const CHUNK: usize = 4096;
 const REPACK: &str = "repack with --kraken stored";
 
-/// One mount block: `len` logical bytes at `logical`, stored in `stored_len` bytes at
-/// `stored_at` in `pfs_image.dat`, decoded with `desc`. A sparse block (a hole: all zeros,
-/// nothing stored) has `stored_len` 0, `stored_at` 0 and a default `desc`.
+/// One mount block: `len` logical bytes at `logical`, stored in `stored_len` bytes at `stored_at` in `pfs_image.dat`, decoded
+/// with `desc`. A sparse block (hole) has `stored_len` 0, `stored_at` 0 and a default `desc`.
 #[derive(Clone, Copy)]
 pub(crate) struct KBlock {
     pub logical: u64,
@@ -95,9 +94,7 @@ impl Kraken {
         &self.blocks[first..last]
     }
 
-    /// The stored (`pfs_image.dat`) ranges `(at, len)` behind mount bytes `off..off + len`,
-    /// clipped to that range, in mount order. Sparse blocks have no stored bytes and are
-    /// skipped, so a hole never maps to image bytes.
+    /// The stored (`pfs_image.dat`) ranges `(at, len)` behind mount bytes `off..off + len`, clipped, in mount order. Sparse blocks are skipped.
     pub fn stored(&self, off: u64, len: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
         let end = off + len;
         let first = self.blocks.partition_point(|b| b.logical + u64::from(b.len) <= off);
@@ -119,10 +116,8 @@ impl Kraken {
 }
 
 impl Kraken {
-    /// Walk descriptor `naps` (the way `describe` does) for an image of `image_size` stored
-    /// bytes. Raw, compressed and sparse blocks are kept (a kind-0x40 boundary before the
-    /// mount's end opens a hole: zeros, nothing stored, see [`KBlock`]); byte-shuffled blocks
-    /// and other compression types are refused as `Unsupported`.
+    /// Walk descriptor `naps` (as `describe` does) for an image of `image_size` stored bytes. Raw, compressed and sparse blocks
+    /// are kept (a kind-0x40 boundary before the mount's end opens a hole); byte-shuffled and other types are `Unsupported`.
     pub fn open<R: PRead>(io: &R, naps: &OuterFile, image_size: u64) -> Result<Self, Error> {
         if naps.size < 16 || naps.size > MAX_DESCRIPTOR {
             return Err(corrupt(format!("layout descriptor of {} bytes", naps.size)));
@@ -235,16 +230,10 @@ impl Kraken {
     }
 }
 
-/// Length of the block at `logical`, capped at `cap` (next boundary, mount end or 256 KiB).
-/// The next block record starts at window offset `at14 << 4`, low nibble `low` (trusted only
-/// when `strict`): a smaller-block build says a block ends before `cap` only that way.
-/// `after_hole` is where the walk resumes when a hole starts at `cap`: the next record then
-/// describes the block past the hole, and its window offset (that of the hole's end, which may
-/// wrap into this block) says nothing about this one. When it matches the hole's end, this
-/// block runs to the hole. A block before a hole always ends at the hole's start: blocks tile
-/// the mount and a hole is filled only from its exact start (`fill_sparse`).
-/// ponytail: a smaller-block build (128 KiB) whose hole ends at the same window offset as this
-/// block's next 128 KiB step is read as running to the hole; no such layout has been seen.
+/// Length of the block at `logical`, capped at `cap` (next boundary, mount end or 256 KiB). The next record's window offset
+/// `at14 << 4` (low nibble `low`, trusted when `strict`) is the only sign of a block ending before `cap`. `after_hole`: where
+/// the walk resumes when a hole starts at `cap`; a match with the hole's end means this block runs to the hole.
+/// ponytail: a 128 KiB-block build whose hole ends at the same offset as the next 128 KiB step reads as running to the hole; none seen.
 fn block_len(logical: u64, cap: u64, at14: u64, low: u64, strict: bool, after_hole: Option<u64>) -> u64 {
     if after_hole.is_some_and(|a| (a % WINDOW) >> 4 == at14 && (!strict || a & 0xF == low)) {
         return cap - logical;
@@ -310,12 +299,8 @@ fn boundaries<R: PRead>(
     bounds.sort_unstable();
     bounds.dedup();
     bounds.shrink_to_fit();
-    // The mount's end carries kind 0x40 too; only one before it is a hole. A hole runs to the
-    // next boundary of any kind (ps5upload-fpkg `describe`: "up to the next boundary nothing is
-    // stored"). A hole over several boundaries carries kind 0x40 at each, and `fill_sparse`
-    // chains them; a hole cut short by a boundary of another kind leaves the walk expecting a
-    // record there: the next record's window offset disagrees (unless both lie the same
-    // distance into their 256 KiB windows) and the walk fails as corrupt. Not seen.
+    // The mount's end carries kind 0x40 too; only one before it is a hole. A hole runs to the next boundary of any kind
+    // (ps5upload-fpkg `describe`); `fill_sparse` chains 0x40 ones. A hole cut short by another kind fails as corrupt (not seen).
     sparse_starts.sort_unstable();
     sparse_starts.dedup();
     let sparse = sparse_starts.into_iter().filter(|&at| at < mount)

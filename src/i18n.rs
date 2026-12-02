@@ -1,6 +1,5 @@
-//! Toast texts in the console's language (System Settings > Language), as ps5-dump-forge's
-//! notice.rs: the console's languages SMP translates (pt-PT, en-GB, es-419 and fr-CA use the pt, en, es and fr texts), English when the language can't be read. "Kraken Mount"
-//! stays untranslated; arguments (title names, sizes, paths) are kept as given.
+//! Toast texts in the console's language (as ps5-dump-forge notice.rs); English when it can't be
+//! read. "Kraken Mount" and arguments (names, sizes, paths) stay untranslated.
 
 /// A toast language, by the console's `SceSystemParamLang` code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +34,7 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// `SCE_SYSTEM_PARAM_LANG_*`: both Englishes, Spanishes, Frenches and Portugueses map to the
-    /// one we have (Portuguese: Brazil); Chinese is Traditional or Simplified; any other is English.
+    /// `SCE_SYSTEM_PARAM_LANG_*`; regional variants share one text (pt: Brazil), unknown = English.
     fn from_console(code: i32) -> Self {
         match code {
             0 => Self::Ja,
@@ -75,8 +73,7 @@ extern "C" {
     fn sceSystemServiceParamGetInt(param_id: i32, value: *mut i32) -> i32;
 }
 
-/// The console's language now (read per toast, so a change applies without a restart);
-/// English when it can't be read.
+/// The console's language now (read per toast); English when it can't be read.
 pub fn lang() -> Lang {
     console_code().map_or(Lang::En, Lang::from_console)
 }
@@ -90,8 +87,7 @@ fn console_code() -> Option<i32> {
     (unsafe { sceSystemServiceParamGetInt(LANG, &mut code) } == 0).then_some(code)
 }
 
-/// param.json `localizedParameters` tags by `SCE_SYSTEM_PARAM_LANG_*` (SMP sm_l10n.c order, the
-/// tags LibProsperoPkg writes).
+/// param.json `localizedParameters` tags by `SCE_SYSTEM_PARAM_LANG_*` (SMP sm_l10n.c order).
 const TITLE_TAGS: [&str; 31] = [
     "ja-JP", "en-US", "fr-FR", "es-ES", "de-DE", "it-IT", "nl-NL", "pt-PT", "ru-RU", "ko-KR",
     "zh-Hant", "zh-Hans", "fi-FI", "sv-SE", "da-DK", "no-NO", "pl-PL", "pt-BR", "en-GB", "tr-TR",
@@ -99,8 +95,7 @@ const TITLE_TAGS: [&str; 31] = [
     "uk-UA",
 ];
 
-/// The console language's `localizedParameters` tag (all 31 console languages, not only the 11
-/// toast languages); en-US when it can't be read.
+/// The console language's `localizedParameters` tag; en-US when it can't be read.
 pub fn title_tag() -> &'static str {
     console_code().and_then(|c| TITLE_TAGS.get(usize::try_from(c).ok()?)).copied().unwrap_or("en-US")
 }

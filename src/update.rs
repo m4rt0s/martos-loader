@@ -1,6 +1,5 @@
-//! Self-update: the latest Kraken Mount release on GitHub, checked once per start and, on request
-//! from the web UI, downloaded and sent to elfldr. The new copy then takes over the web port
-//! (web::take_port asks this copy to quit) and saves its own self copy.
+//! Self-update: the latest release is checked once per start; on request from the web UI it is
+//! downloaded and sent to elfldr, and the new copy takes the web port over (web::take_port).
 
 use crate::{get_retry, is_module, newer, parse_release, Release};
 use std::io::Write;
@@ -19,9 +18,8 @@ const RUNNING: &str = env!("CARGO_PKG_VERSION");
 static LATEST: Mutex<Option<Release>> = Mutex::new(None);
 /// One install at a time.
 static UPDATING: AtomicBool = AtomicBool::new(false);
-/// sys::uptime_ms until which the scan loop starts no pass after a send (0 = none), so no build is
-/// cut short when the new copy quits this one. It runs out on its own, so a new copy that never
-/// takes over only delays the scan.
+/// sys::uptime_ms until which no scan pass starts after a send, so no build is cut short when the
+/// new copy quits this one. Runs out on its own.
 static HOLD_UNTIL: AtomicU64 = AtomicU64::new(0);
 const HOLD_MS: u64 = 90_000;
 
@@ -29,7 +27,7 @@ fn sent_recently() -> bool {
     HOLD_UNTIL.load(Ordering::SeqCst) > crate::sys::uptime_ms()
 }
 
-/// An install is in flight or its ELF was sent less than HOLD_MS ago: no scan pass, no second install.
+/// An install is in flight or its ELF was sent less than HOLD_MS ago.
 pub fn holding() -> bool {
     UPDATING.load(Ordering::SeqCst) || sent_recently()
 }
@@ -39,7 +37,7 @@ fn keep(rel: Release, running: &str) -> Option<Release> {
     (newer(Some(&rel.tag), Some(running)) && rel.size > 0).then_some(rel)
 }
 
-/// Background check of the latest release: up to 3 tries 20 s apart, once per start, always on.
+/// Background check of the latest release: up to 3 tries 20 s apart, once per start.
 pub fn spawn_check() {
     std::thread::spawn(|| {
         let r = get_retry("update", RELEASE_URL, 1 << 20, 3)
@@ -60,12 +58,9 @@ pub fn available() -> Option<serde_json::Value> {
     LATEST.lock().unwrap().as_ref().map(|r| serde_json::json!({"version": r.tag, "size": r.size}))
 }
 
-/// Downloads release `version` (it must be the one found at start) and sends it to elfldr.
-/// `paused`: whether a game runs (the new copy's take_port would be refused), asked before the
-/// download and again before the send. Err is (HTTP status, text):
-/// 400 not the found release, 409 a game or another update runs, 503 elfldr does not answer,
-/// 502 the download or the send failed.
-/// `pass_idle`: no scan pass holds State::work (asked once the hold is set: a later pass then waits).
+/// Downloads release `version` (the one found at start) and sends it to elfldr. `paused`: a game
+/// runs (asked before the download and before the send); `pass_idle`: no scan pass holds State::work.
+/// Err: 400 not the found release, 409 game/update/scan running, 503 elfldr silent, 502 download or send failed.
 pub fn install(version: &str, paused: &dyn Fn() -> bool, pass_idle: &dyn Fn() -> bool) -> Result<(), (u16, String)> {
     let rel = LATEST.lock().unwrap().as_ref().map(|r| Release { tag: r.tag.clone(), url: r.url.clone(), size: r.size });
     let Some(rel) = rel.filter(|r| r.tag == version) else {
@@ -100,16 +95,12 @@ pub fn install(version: &str, paused: &dyn Fn() -> bool, pass_idle: &dyn Fn() ->
 }
 
 fn download_and_send(rel: &Release, paused: &dyn Fn() -> bool) -> Result<(), (u16, String)> {
-    let addr = SocketAddr::from(ELFLDR);
-    let connect = || {
-        TcpStream::connect_timeout(&addr, Duration::from_secs(1)).map_err(|e| (503, format!("elfldr on {addr}: {e}")))
-    };
-    // Probe before the download; the probe connection is closed at once.
+    // Probe before the download.
     drop(connect()?);
     if rel.size > MAX {
         return Err((502, format!("{} asset is {} bytes, over {MAX}", rel.tag, rel.size)));
     }
-    // ponytail: one try: the person waits for the answer in the UI and can press Update again.
+    // ponytail: one try; the UI user can press Update again.
     let b = get_retry("update", &rel.url, MAX, 1).map_err(|e| (502, format!("GET {}: {e}", rel.url)))?;
     if b.len() != rel.size || !is_module(&b) {
         let magic = &b[..b.len().min(4)];
@@ -118,10 +109,20 @@ fn download_and_send(rel: &Release, paused: &dyn Fn() -> bool) -> Result<(), (u1
     if paused() {
         return Err((409, "a game started during the download: close it, then update again".into()));
     }
+    send_to_elfldr(&b)
+}
+
+fn connect() -> Result<TcpStream, (u16, String)> {
+    let addr = SocketAddr::from(ELFLDR);
+    TcpStream::connect_timeout(&addr, Duration::from_secs(1)).map_err(|e| (503, format!("elfldr on {addr}: {e}")))
+}
+
+/// Sends an ELF to elfldr, which starts it. Err: 503 elfldr silent, 502 the send failed.
+pub fn send_to_elfldr(b: &[u8]) -> Result<(), (u16, String)> {
     let mut s = connect()?;
     // A stalled elfldr must not hang this request (and UPDATING) for good.
     let _ = s.set_write_timeout(Some(Duration::from_secs(30)));
     s.write_all(&b)
         .and_then(|()| s.shutdown(Shutdown::Write))
-        .map_err(|e| (502, format!("send {} bytes to elfldr on {addr}: {e}", b.len())))
+        .map_err(|e| (502, format!("send {} bytes to elfldr: {e}", b.len())))
 }

@@ -21,7 +21,8 @@ jobs:
     name: check
     runs-on: ubuntu-latest
     env:
-      # Same toolchain as ps5/Dockerfile. The crate builds only for FreeBSD/PS5: no cargo test.
+      # Same toolchain as ps5/Dockerfile. The main crate builds only for FreeBSD/PS5 (check only);
+      # the pkg crate's crypto tests run on the host.
       RUSTUP_TOOLCHAIN: 1.100.1
       RUSTFLAGS: -Dwarnings
     steps:
@@ -38,6 +39,14 @@ jobs:
           restore-keys: host-${{ runner.os }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - name: cargo check --workspace
         run: cargo check --workspace --locked --target x86_64-unknown-freebsd
+      # Stage 2's code (handover, embedded assets, gzipped page); the embedded files are empty here.
+      - name: cargo check --features self-copy,ui-gz
+        run: cargo check --locked --target x86_64-unknown-freebsd --features self-copy,ui-gz
+        env:
+          KRAKEN_SELF_ELF: /dev/null
+          KRAKEN_UI_GZ: /dev/null
+      - name: cargo test (pkg crate, host)
+        run: cargo test -p kraken-mount-pkg --locked
       - name: node --check (src/ui.html script)
         run: |
           sed -n '/^<script>$/,/^<\/script>$/p' src/ui.html | sed '1d;$d' > "$RUNNER_TEMP/ui.js"

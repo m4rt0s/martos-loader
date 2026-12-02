@@ -23,7 +23,9 @@ into `zstd` or `LZ4` asset packs) and `exfat`, `ffpkg`, `ffpfs` and `ffpfsc` ima
 
 - **Load it**: download `kraken-mount.elf` from [Releases](https://github.com/quer3q/kraken-mount/releases)
   and send it to elfldr's port 9021 (`nc -w 3 <ps5-ip> 9021 < kraken-mount.elf`) or load it with
-  payload-manager. ShadowMount+ must not be running; Kraken Mount waits until it stops. Kraken Mount starts
+  payload-manager. The ELF you send saves a slim copy of itself and its bundled files under
+  `/data/krakenmount/`, starts that copy and exits, so the copy that keeps running is the one the tile
+  starts. ShadowMount+ must not be running; Kraken Mount waits until it stops. Kraken Mount starts
   without kstuff, but fake-signed games need kstuff to start, and Kraken Mount shows a notification when one
   fails to start without it.
 - **Add games**: put each game in a scan root, or in a folder directly inside one (for example
@@ -45,8 +47,8 @@ into `zstd` or `LZ4` asset packs) and `exfat`, `ffpkg`, `ffpfs` and `ffpfsc` ima
 
 ## Web UI
 
-The screens are Library, Install, Backports, Storage, Hidden, Fan and Settings. The Hidden screen lists the
-games hidden through the `exclude` setting, with **Unhide**. Settings > Scan rules browses the scan folders: a switch before each name keeps a folder or file out of the scan or brings it back, even inside an excluded folder (the `include` setting), and a folder can be added as a scan path or a scan path removed.
+The screens are Library, Install, Backports, Storage, Hidden, Files, Fan and Settings. The Hidden screen lists the
+games hidden through the `exclude` setting, with **Unhide**. The Files screen browses the console's folders and makes folders, renames, copies, moves, unpacks and deletes, with refusals for system and mounted paths. Settings > Scan rules browses the scan folders: a switch before each name keeps a folder or file out of the scan or brings it back, even inside an excluded folder (the `include` setting), and a folder can be added as a scan path or a scan path removed.
 
 When a game crashes, its game sheet shows the last crash and a **Report** button that builds an issue
 report. Crashes are kept in `/data/krakenmount/crashes.json`.

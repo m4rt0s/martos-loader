@@ -1,6 +1,5 @@
-//! A minimal HTTPS GET over the console's own libSceHttp/libSceSsl (ported from
-//! ShadowMountPlus' sm_ampr_updater.c). Blocking HTTP/1.1, trust limited to the 4 root CAs below
-//! (the chains GitHub releases use).
+//! Minimal HTTPS GET over libSceHttp/libSceSsl (from SMP's sm_ampr_updater.c). Blocking HTTP/1.1,
+//! trust limited to the 4 root CAs below (GitHub's chains).
 
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::io;
@@ -67,7 +66,7 @@ extern "C" {
     fn sceHttpSetRecvTimeOut(id: c_int, timeout_us: u32) -> c_int;
 }
 
-/// Runs its release function on drop: the handles go away in reverse order on every path.
+/// Runs its release function on drop (handles go away in reverse order on every path).
 struct Guard(c_int, unsafe extern "C" fn(c_int) -> c_int);
 
 impl Drop for Guard {
@@ -98,12 +97,11 @@ fn ok(op: &str, url: &str, rc: c_int) -> io::Result<()> {
     }
 }
 
-/// GETs url (https:// or http://) and returns the body: Err on a non-200 status, a sce error
-/// (hex code in the message) or a body over max bytes.
+/// GETs `url` and returns the body; Err on a non-200 status, a sce error or a body over `max` bytes.
 pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
     static NET_INIT: Once = Once::new();
-    // ponytail: the result is ignored (it is non-zero when the net library is already up); a
-    // real failure shows up at sceNetPoolCreate below. Never retried for the process' life.
+    // ponytail: the result is ignored (non-zero when the library is already up); a real failure
+    // shows at sceNetPoolCreate.
     NET_INIT.call_once(|| unsafe {
         sceNetInit();
     });
@@ -113,7 +111,7 @@ pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
         let _pool = Guard(pool, sceNetPoolDestroy);
         let ssl = handle("sceSslInit", url, sceSslInit(SSL_POOL_SIZE))?;
         let _ssl = Guard(ssl, sceSslTerm);
-        // The library gets writable copies (SMP passes non-const arrays); they outlive the unload.
+        // Writable copies (SMP passes non-const arrays); they outlive the unload.
         let mut pems: Vec<Vec<u8>> = CAS.iter().map(|c| c.to_vec()).collect();
         let datas: Vec<SceSslData> = pems
             .iter_mut()
@@ -164,10 +162,8 @@ pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
     }
 }
 
-// PEM trust anchors for the certificate chains used by GitHub releases (from SMP's
-// sm_ampr_ca.inc); each size excludes a trailing NUL, as SMP's sizeof - 1.
-// ponytail: pinned to these 4 roots; when GitHub or its asset CDN moves to another root every
-// request fails (sceHttpSendRequest error in kraken.log): refresh the list from SMP then.
+// PEM roots for GitHub's chains (SMP sm_ampr_ca.inc).
+// ponytail: pinned to these 4; when GitHub moves to another root every request fails: refresh from SMP.
 const CAS: [&[u8]; 4] = [CA_SECTIGO_E46_USERTRUST, CA_ISRG_ROOT_YR_BY_X1, CA_USERTRUST_ECC, CA_ISRG_ROOT_X1];
 
 const CA_SECTIGO_E46_USERTRUST: &[u8] = b"-----BEGIN CERTIFICATE-----\n\

@@ -1,8 +1,6 @@
-//! Kraken Mount (kraken-mount): finds FPKG .pkg files and game folders on the internal SSD and USB/extended
-//! drives, keeps a per-game cache in /data/krakenmount/caches/<TID>, registers each game on the
-//! home screen and overlays its fakelib at launch (DESIGN.md). Web UI on port web::PORT.
+//! Kraken Mount: start-up, the scan loop, self copy, bundled ampr-emu-ng (DESIGN.md).
 
-// ponytail: ampr_index keeps two unused format constants (FILE_STREAMING, CHUNK_STREAMING).
+// ponytail: ampr_index keeps two unused format constants.
 #![allow(dead_code)]
 
 #[macro_use]
@@ -35,9 +33,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Failed games: the inputs_key and when it failed; retried after RETRY_FAILED or when the key changes.
+/// Failed games: inputs_key and when; retried after RETRY_FAILED or when the key changes.
 type Failed = HashMap<PathBuf, (String, Instant)>;
 const RETRY_FAILED: Duration = Duration::from_secs(600);
+/// A build, register, relink, purge or game run may have changed the caches: the pass re-walks them.
+static CACHES_CHANGED: AtomicBool = AtomicBool::new(true);
 use web::State;
 
 pub const DATA_DIR: &str = "/data/krakenmount";
@@ -51,8 +51,7 @@ fn toast(s: &Settings, msg: &str) {
     }
 }
 
-/// What a failed game's retry waits for: another stamp, or any build input (pkg/folder files,
-/// backport, ampr dir) appearing, vanishing or changing mtime, or the game's PlayGo, overlay or ng switch.
+/// What a failed game's retry waits for: another stamp, a build input's mtime, or a per-title switch.
 fn inputs_key(src: &Source, s: &Settings) -> String {
     let mut k = cache::stamp(src, s).to_string();
     k += &format!("|playgo_off={}", s.playgo_off.contains(&src.title_id));
@@ -66,10 +65,10 @@ fn inputs_key(src: &Source, s: &Settings) -> String {
     k
 }
 
-/// Low /data space: the UI banner, and a toast once per run. Checked before and after builds.
+/// Low /data space: the UI banner, and a toast once per run.
 fn check_space(state: &State, s: &Settings) {
     static WARNED: AtomicBool = AtomicBool::new(false);
-    let free = storage::drives().into_iter().find(|d| d.mount == "/data").map_or(u64::MAX, |d| d.free);
+    let free = storage::space("/data").map_or(u64::MAX, |(free, _)| free);
     let low = free < s.low_space_gb << 30;
     state.low_space.store(low, Ordering::SeqCst);
     if low && !WARNED.swap(true, Ordering::SeqCst) {
@@ -80,28 +79,24 @@ fn check_space(state: &State, s: &Settings) {
 fn backport_of(src: &Source) -> Option<&std::path::Path> {
     match src.kind {
         Kind::Folder(_) => src.backport.as_deref(),
-        // A pkg's backport is copied into its cache; an installed title is never mounted by us.
+        // A pkg's backport is in its cache; an installed title is never mounted by us.
         Kind::Pkg | Kind::Installed => None,
     }
 }
 
-/// What build_and_register did with a title.
 #[derive(PartialEq)]
 enum Reg {
     /// Registered by an earlier run: only mounted.
     Kept,
-    /// Registered now.
     New,
-    /// Staged and mounted, registered by the pass's `install_staged` (FW 12+).
+    /// Staged; the pass's `install_staged` registers it (FW 12+).
     Staged,
 }
 
-/// Builds when stale or forced, then registers. An installed title: build only (never registered
-/// or mounted by us), then Kraken's old /system_ex/app/<TID> stack dropped (drop_old_mount).
+/// Builds when stale or forced, then registers. An installed title: build only, then our old stack dropped.
 fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, forced: bool) -> std::io::Result<Reg> {
     let tid = &src.title_id;
     if let (false, Fresh::Fakelib(why)) = (forced, fresh) {
-        // Only fakelib/ is behind: recompose it, then go on as a fresh cache (mount or register).
         log!("{tid}: {why}; refreshing fakelib only");
         cache::refresh_fakelib(src, s)?;
     }
@@ -109,7 +104,7 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
     let app0 = cache::app0(src);
     if src.kind == Kind::Installed {
         if stale {
-            // Run through ng until now: our nullfs over the cache goes before the build empties that cache.
+            // Was run through ng: our nullfs over the cache goes before the build empties it.
             if cache::stamp_kind(tid).as_deref() == Some("pkg") {
                 register::drop_cache_layer(tid)?;
             }
@@ -126,7 +121,7 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
         return Ok(Reg::Kept);
     }
     if scan::installed_pkg(src) {
-        // The console registered it: build when stale, then only our /system_ex/app/<TID> mount.
+        // The console registered it: only our /system_ex/app/<TID> mount.
         if stale {
             log_rebuild(tid, fresh);
             state.update(&src.path, |g| g.status = "building");
@@ -140,8 +135,7 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
         return Ok(Reg::Kept);
     }
     if !stale && register::is_registered(tid) {
-        // ponytail: registered by an earlier run; only the nullfs is redone (gone after a
-        // reboot; a no-op when mounted): no sce_sys copy, no install call.
+        // ponytail: registered by an earlier run: only the nullfs is redone (no sce_sys copy, no install call).
         cache::fix_access(src);
         register::mount(tid, &app0, backport_of(src))?;
         return Ok(Reg::Kept);
@@ -154,7 +148,6 @@ fn build_and_register(state: &State, s: &Settings, src: &Source, fresh: &Fresh, 
         check_space(state, s);
         r?;
     }
-    // Once per run per title: build_and_register runs only for titles not registered in this run.
     cache::fix_access(src);
     let t0 = std::time::Instant::now();
     let new = register::register(tid, &app0, &cache::sce_sys(src), backport_of(src))?;
@@ -170,50 +163,44 @@ fn log_rebuild(tid: &str, fresh: &Fresh) {
     }
 }
 
-/// Fresh::Moved: a folder game's /system_ex/app/<TID> stack (nullfs + backport unionfs) is redone
-/// on the new folder first, so a failed relink is retried next scan; then the cache is relinked
-/// (a pkg's app0 is its cache dir: no remount; launch.rs mounts the pkg's folder from the stamp).
-/// Only reached from the scan loop, which never runs while a game does.
+/// Fresh::Moved: a folder game's stack is remounted on the new folder first (a failure retries next
+/// scan), then the cache relinked. A pkg's app0 is its cache: no remount.
 fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::Result<()> {
     if matches!(src.kind, Kind::Folder(_)) {
         register::remount(&src.title_id, &cache::app0(src), backport_of(src))?;
     }
+    CACHES_CHANGED.store(true, Ordering::SeqCst);
     cache::relink(src, s, from)?;
-    // The moved copy may have other modes, and a registered title skips build_and_register.
+    // A registered title skips build_and_register, and the moved copy may have other modes.
     cache::fix_access(src);
-    // An install run through ng (a cache from its scan-root FPKG): not a move the user made.
+    // An install run through ng: not a move the user made.
     if !scan::installed_pkg(src) {
         toast(s, &i18n::moved(i18n::lang(), &src.title_name, &src.path.to_string_lossy()));
     }
     Ok(())
 }
 
-/// One game of the scan: check, build, register, status. A failed game is retried after
-/// RETRY_FAILED, when its inputs_key changes, or when a rebuild is forced.
-/// `staged` collects the titles waiting for the pass's `install_staged`.
+/// One game of the scan: check, build, register, status. `staged` collects titles for `install_staged`.
 fn process(
     state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut Failed,
     staged: &mut Vec<Source>,
 ) {
     let tid = &src.title_id;
-    // A homebrew running while the pass goes on (State::game_running): its cache, app0 and mount
-    // stay as they are; a queued rebuild waits for its exit.
+    // A running homebrew (the pass goes on for it) is left alone; a queued rebuild waits for its exit.
     if state.running.lock().unwrap().contains(tid) {
         return;
     }
     let forced = state.forced.lock().unwrap().remove(tid);
     if forced {
-        // A forced rebuild that fails again is reported again (toast).
+        // A forced rebuild that fails again is toasted again.
         failed.remove(&src.path);
     }
     if src.kind != Kind::Installed {
-        // Kraken may mount it now: a later install of it gets its stack checked again.
+        // We may mount it now: a later install of it gets its stack checked again.
         NO_OLD_MOUNT.lock().unwrap().retain(|t| t != tid);
     }
-    // Uninstalled outside Kraken Mount since this run registered it (a launcher's own remover, or
-    // the home screen's Delete): its staged files are gone, so it registers in full again.
-    // ponytail: two stats per title per pass; a deleted app.db row with the files left is not seen.
-    // An install run through ng (scan::installed_pkg) has no staged files: the console registered it.
+    // Uninstalled outside Kraken Mount since this run registered it: it registers in full again.
+    // ponytail: a deleted app.db row with the staged files left is not seen. installed_pkg has no staged files.
     if src.kind != Kind::Installed && !scan::installed_pkg(src) && registered.contains(tid) && !register::staged(tid) {
         log!("{tid}: no longer on the home screen; registering again");
         registered.remove(tid);
@@ -222,6 +209,8 @@ fn process(
     if let (false, Fresh::Moved(from)) = (forced, &fresh) {
         fresh = match relink_moved(s, src, from) {
             Ok(()) => cache::check(src, s),
+            // Refused by Stop or rest mode: no rebuild of the cache, the pass after wake relinks.
+            Err(e) if shutdown::stopping() => return log!("{tid} ({}): relink: {e}", src.path.display()),
             // The rebuild path below logs and reports what still fails.
             Err(e) => Fresh::Stale(format!("relink failed: {e}")),
         };
@@ -230,13 +219,12 @@ fn process(
         state.update(&src.path, |g| g.status = "error");
         return;
     } else if !forced && matches!(fresh, Fresh::Fresh) && registered.contains(tid) && src.kind == Kind::Installed {
-        // The system mounts an installed title: only a leftover stack of ours is dropped (retried).
+        // The system mounts an installed title: only a leftover stack of ours is dropped.
         drop_old_mount(s, tid);
         mark_ready(state, src);
         return;
     } else if !forced && matches!(fresh, Fresh::Fresh) && registered.contains(tid) {
-        // Each scan: redo /system_ex/app/<TID> when it is gone or stale (USB replug, rest
-        // mode); a no-op when app0 is mounted there. Status stays "ready" (no UI flicker).
+        // Redo /system_ex/app/<TID> when gone or stale (USB replug, rest mode); a no-op when mounted.
         let r = if scan::installed_pkg(src) {
             register::mount_over_install(tid, &cache::app0(src))
         } else {
@@ -267,12 +255,10 @@ fn process(
 /// Installed titles whose /system_ex/app/<TID> holds no stack of ours any more (checked once per run).
 static NO_OLD_MOUNT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
-/// (title id, folder or backport dir) of a cache stamp the installed rebuild replaced: drop_old_mount
-/// also takes a mount of these as ours (a folder from a since-removed scan root).
-/// ponytail: per run only; a payload restarted before the drop falls back to the root rules.
+/// (title id, folder or backport dir) of a stamp the installed rebuild replaced: ours for drop_old_mount.
+/// ponytail: per run only; after a restart only the root rules apply.
 static OLD_SOURCES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
 
-/// Before an installed title's cache is rebuilt: keeps the source and backport of a non-installed stamp.
 fn remember_old_source(tid: &str) {
     if matches!(cache::stamp_kind(tid).as_deref(), None | Some("installed")) {
         return;
@@ -283,18 +269,14 @@ fn remember_old_source(tid: &str) {
     }
 }
 
-/// The top mount at /system_ex/app/<TID> as (fstype, source without "<above>:"); None when
-/// nothing is mounted on that exact path.
+/// The top mount at `dst` as (fstype, source); None when nothing is mounted on that exact path.
 fn top_at(dst: &str) -> std::io::Result<Option<(String, String)>> {
     Ok(register::mount_source(dst)?.map(|m| (m.fstype, m.from)))
 }
 
-/// Whether a mount (`fstype` of `from`) is one Kraken Mount made for `tid`: a nullfs/unionfs of its
-/// cache dir (pkg), of a path under a scan root (a folder game) or of a backport dir. Never one of
-/// an installed copy (`.../user/app/...`, the system's own) or anything else (pfs, ...), so a scan
-/// root like "/mnt/ext1" or "/" never claims the system's mount.
-/// ponytail: path rules, not a record of what register mounted; a scan root holding a "user/app"
-/// tree is not a supported layout.
+/// Whether a mount is one Kraken Mount made for `tid`: a nullfs/unionfs of its cache, a path under a
+/// scan root or a backport dir; never the system's (`register::controlled`), so root "/" claims nothing.
+/// ponytail: path rules, not a record of what register mounted.
 fn ours(fstype: &str, from: &str, tid: &str, roots: &[String]) -> bool {
     if !register::controlled(fstype, from) {
         return false;
@@ -304,16 +286,14 @@ fn ours(fstype: &str, from: &str, tid: &str, roots: &[String]) -> bool {
         || roots.iter().any(|r| r != "/" && from.starts_with(r))
 }
 
-/// A title Kraken registered (FPKG or folder) that is now installed: its /system_ex/app/<TID>
-/// stack is dropped, top layer first, while the top layer is ours (never MNT_FORCE, never the
-/// system's own mount below). ponytail: not register::unmount_title, which would also unmount the
-/// system's layer under ours. Failure: logged with the title id and path, retried next pass.
+/// A title we registered that is now installed: our layers at /system_ex/app/<TID> go, top first, while
+/// the top is ours (never MNT_FORCE; not unmount_title, which would take the system's layer too).
 fn drop_old_mount(s: &Settings, tid: &str) {
     if NO_OLD_MOUNT.lock().unwrap().iter().any(|t| t == tid) {
         return;
     }
     let dst = format!("/system_ex/app/{tid}");
-    let mut roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
+    let mut roots = storage::owned_roots(&s.scan_paths);
     roots.extend(OLD_SOURCES.lock().unwrap().iter().filter(|(t, _)| t == tid).map(|(_, d)| d.clone()));
     let _stack = register::lock_stacks();
     for _ in 0..4 {
@@ -329,7 +309,6 @@ fn drop_old_mount(s: &Settings, tid: &str) {
                 NO_OLD_MOUNT.lock().unwrap().push(tid.to_string());
                 return;
             }
-            // No /system_ex/app/<TID> (yet): nothing of ours can be mounted there.
             Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)) => {
                 NO_OLD_MOUNT.lock().unwrap().push(tid.to_string());
                 return;
@@ -343,8 +322,7 @@ fn drop_old_mount(s: &Settings, tid: &str) {
     log!("{tid}: installed: {dst} still has a mount of ours after 4 unmounts; retried next pass");
 }
 
-/// FW 12+: one sceAppInstUtilAppInstallAll for every title staged this pass, then each gets
-/// what `process` gives a title registered on its own (status, toast, or the error).
+/// FW 12+: one sceAppInstUtilAppInstallAll for the titles staged this pass, then `finish` for each.
 fn install_staged(
     state: &State, s: &Settings, staged: &mut Vec<Source>, registered: &mut HashSet<String>,
     failed: &mut Failed,
@@ -353,9 +331,8 @@ fn install_staged(
         return;
     }
     let tids: Vec<String> = staged.iter().map(|g| g.title_id.clone()).collect();
-    // InstallAll walks every /user/app folder, also the one a base install is still writing.
-    // Deferred like a running game defers it: the staged titles are not in `registered`, so the
-    // next pass stages them again (and a staged tile stays staged). Logged once per wait.
+    // InstallAll walks every /user/app folder, also one a base install is writing: deferred. The
+    // staged titles are not in `registered`, so the next pass stages them again.
     static DEFERRED_LOGGED: AtomicBool = AtomicBool::new(false);
     if let Some(busy) = install::busy_tid() {
         if !DEFERRED_LOGGED.swap(true, Ordering::SeqCst) {
@@ -371,17 +348,14 @@ fn install_staged(
         let r = r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()));
         report |= finish(state, s, &src, registered, failed, r, one);
     }
-    // One toast for a batch: the console shows queued toasts one by one and the PS button opens
-    // the one on screen, so a toast per game (32 at once on a rebuild of all) blocked leaving a game.
-    // A batch failing again on the same inputs (RETRY_FAILED) is not toasted again.
+    // One toast per batch: queued toasts show one by one and the PS button opens the one on screen.
     if tids.len() > 1 && report {
         let l = i18n::lang();
         toast(s, &if r.is_ok() { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
     }
 }
 
-/// "ready" for a title whose cache is fresh. A moved game has a new UI entry (`publish` matches by
-/// path) without its cache size and build time: read once here, not on every pass.
+/// "ready" for a fresh cache; a new UI entry (a moved game) gets its cache size once here.
 fn mark_ready(state: &State, src: &Source) {
     let missing = state.games.lock().unwrap().iter().any(|g| g.src.path == src.path && g.cache_built.is_none());
     let info = missing.then(|| (cache::size(&src.title_id), cache::built_at(&src.title_id)));
@@ -393,14 +367,14 @@ fn mark_ready(state: &State, src: &Source) {
     });
 }
 
-/// Status, toast (`notify`) and failure record of a processed title. Ok(true): registered now.
-/// A failure toasts only the first time for its inputs_key (a RETRY_FAILED retry logs only).
-/// Returns false for such a repeated failure (install_staged's batch toast).
+/// Status, toast and failure memo of a processed title (Ok(true): registered now). A failure toasts
+/// only first for its inputs_key; false for a repeated or refused one (install_staged's batch toast).
 fn finish(
     state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut Failed,
     r: std::io::Result<bool>, notify: bool,
 ) -> bool {
     let tid = &src.title_id;
+    CACHES_CHANGED.store(true, Ordering::SeqCst);
     let (size, built) = (cache::size(tid), cache::built_at(tid));
     match r {
         Ok(new) => {
@@ -415,8 +389,9 @@ fn finish(
             }
             true
         }
-        // Refused by rest mode (a pass that raced the sleep): no failure memo, the pass after wake retries.
-        Err(e) if shutdown::sleeping() => {
+        // Refused by Stop or rest mode (a pass that raced it): no failure memo, or the title waits
+        // RETRY_FAILED after wake.
+        Err(e) if shutdown::stopping() => {
             log!("{tid} ({}): {e}", src.path.display());
             false
         }
@@ -437,9 +412,8 @@ fn finish(
     }
 }
 
-/// Replaces the UI's game list with the scan: an entry keeps its status while its source
-/// stays listed, new ones are "pending", duplicates "duplicate". A source still being copied
-/// keeps its old entry (it is not gone), a new one shows up once it is stable.
+/// Replaces the UI's game list with the scan; a listed source keeps its whole entry (every field), a
+/// source still being copied keeps its old one.
 fn publish(state: &State, r: &scan::ScanResult) {
     *state.packages.lock().unwrap() = r.packages.clone();
     let mut games = state.games.lock().unwrap();
@@ -462,9 +436,8 @@ fn publish(state: &State, r: &scan::ScanResult) {
         }
     }
 }
-/// Debug: copies the kernel log (/dev/klog: module load failures, process crashes) to
-/// /data/krakenmount/klog.txt, read through the web UI's /file route.
-/// ponytail: restarts the file at 4 MiB; only one reader of /dev/klog can exist.
+
+/// Debug: copies /dev/klog to klog.txt. ponytail: restarts the file at 4 MiB; /dev/klog has one reader.
 fn klog_capture() {
     use std::io::{Read, Write};
     const OUT: &str = "/data/krakenmount/klog.txt";
@@ -502,35 +475,109 @@ fn klog_capture() {
     }
 }
 
-/// The ELF the tile's page asks elfldr to start (ui.html `ELF`), as Dump Forge saves itself.
+/// The ELF the tile's page asks elfldr to start (ui.html `ELF`).
 pub const SELF_COPY: &str = "/data/krakenmount/kraken-mount.elf";
-/// Stage 1 of ps5/build.sh, embedded only in the pushed (stage 2) ELF; the saved copy has none.
+/// Stage 1 of ps5/build.sh, embedded only in the pushed (stage 2) ELF.
 #[cfg(feature = "self-copy")]
 const SELF_ELF: &[u8] = include_bytes!(env!("KRAKEN_SELF_ELF"));
-#[cfg(not(feature = "self-copy"))]
-const SELF_ELF: &[u8] = &[];
+/// The assets of the pushed ELF, written by stage 2; stage 1 embeds none and reads them here.
+pub const BUNDLE: &str = "/data/krakenmount/bundle";
+#[cfg(feature = "self-copy")]
+const ASSETS: [(&str, &[u8]); 9] = [
+    (AMPR_ASSET, include_bytes!("../vendor/ampr-emu-ng/libSceAmpr.sprx")),
+    ("ampr-emu-ng.VERSION", include_bytes!("../vendor/ampr-emu-ng/VERSION")),
+    ("libSceAppContent.sprx", include_bytes!("../vendor/dlc_emu/libSceAppContent.sprx")),
+    ("libSceNpEntitlementAccess.sprx", include_bytes!("../vendor/dlc_emu/libSceNpEntitlementAccess.sprx")),
+    ("libSceGameUpdate.sprx", include_bytes!("../vendor/dlc_emu/libSceGameUpdate.sprx")),
+    ("dlc_emu.VERSION", include_bytes!("../vendor/dlc_emu/VERSION")),
+    ("libScePlayGo.sprx", include_bytes!("../vendor/pgo_stub/libScePlayGo.sprx")),
+    ("pgo_stub.VERSION", include_bytes!("../vendor/pgo_stub/VERSION")),
+    ("icon0.png", include_bytes!("../ps5/icon0.png")),
+];
 
-/// Saves SELF_ELF to SELF_COPY unless it is there already: temp file, fsync, rename.
-/// ponytail: the last pushed ELF wins, no version order (Dump Forge keeps the newer one).
-fn save_self_copy() {
-    if SELF_ELF.is_empty() || std::fs::read(SELF_COPY).is_ok_and(|b| b == SELF_ELF) {
-        return;
-    }
-    let tmp = format!("{SELF_COPY}.tmp");
-    let r = std::fs::File::create(&tmp)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, SELF_ELF).and_then(|()| f.sync_all()))
-        .and_then(|()| std::fs::rename(&tmp, SELF_COPY));
-    match r {
-        Ok(()) => log!("saved {SELF_COPY} ({} bytes): the tile starts it", SELF_ELF.len()),
-        Err(e) => log!("save {SELF_COPY}: {e}"),
+/// A bundled asset: embedded in stage 2, BUNDLE/<name> in stage 1. None = missing, logged once per name.
+pub(crate) fn bundled(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
+    #[cfg(feature = "self-copy")]
+    return ASSETS.iter().find(|a| a.0 == name).map(|a| a.1.into());
+    #[cfg(not(feature = "self-copy"))]
+    match std::fs::read(format!("{BUNDLE}/{name}")) {
+        Ok(b) => Some(b.into()),
+        Err(e) => {
+            static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+            let mut l = LOGGED.lock().unwrap();
+            if !l.iter().any(|n| n == name) {
+                l.push(name.into());
+                log!("bundle: read {BUNDLE}/{name}: {e}; push kraken-mount.elf again");
+            }
+            None
+        }
     }
 }
 
-/// The ampr-emu-ng release bundled in the ELF (vendor/ampr-emu-ng; ps5/build.sh checks its SHA-256).
-const BUNDLED_AMPR: &[u8] = include_bytes!("../vendor/ampr-emu-ng/libSceAmpr.sprx");
-const BUNDLED_AMPR_VERSION: &str = include_str!("../vendor/ampr-emu-ng/VERSION");
-/// `<version> <len> <crc32>` of the copy we last wrote (bundled or downloaded); v0.4.0 wrote
-/// `<len> <crc32>` (version unknown). Outside AMPR_DIR: every file there goes into fakelib/.
+/// A bundled VERSION file, trimmed.
+pub(crate) fn bundled_version(name: &str) -> Option<String> {
+    bundled(name).map(|b| String::from_utf8_lossy(&b).trim().to_string())
+}
+
+/// Writes `b` to `path` (0777) unless it is there already: temp file, fsync, rename. Ok(true) = written.
+#[cfg(feature = "self-copy")]
+fn save(path: &str, b: &[u8]) -> std::io::Result<bool> {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() == b.len() as u64) && std::fs::read(path).is_ok_and(|c| c == b) {
+        return Ok(false);
+    }
+    let tmp = format!("{path}.tmp");
+    let r = std::fs::File::create(&tmp)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, b).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o777)))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r.map(|()| true)
+}
+
+/// Stage 2: writes the bundle, then stage 1 to SELF_COPY, and starts stage 1 through elfldr.
+/// false = something failed (logged): this copy goes on as the full instance with its embedded assets.
+/// ponytail: the last pushed ELF wins, no version order (Dump Forge keeps the newer one).
+#[cfg(feature = "self-copy")]
+fn handover() -> bool {
+    let run = || -> Result<(), String> {
+        if SELF_ELF.is_empty() {
+            return Err("no stage 1 embedded".into());
+        }
+        std::fs::create_dir_all(BUNDLE).map_err(|e| format!("mkdir {BUNDLE}: {e}"))?;
+        // Assets first: a saved stage 1 must find its bundle. ponytail: a push that the running copy then
+        // refuses (a game runs) has still replaced the bundle under it; caches refresh at its next start.
+        let assets = ASSETS.iter().map(|a| (format!("{BUNDLE}/{}", a.0), a.1));
+        for (path, b) in assets.chain([(SELF_COPY.to_string(), SELF_ELF)]) {
+            if save(&path, b).map_err(|e| format!("save {path}: {e}"))? {
+                log!("saved {path} ({} bytes)", b.len());
+            }
+        }
+        update::send_to_elfldr(SELF_ELF).map_err(|e| e.1)
+    };
+    match run() {
+        Ok(()) => log!("handover: {SELF_COPY} ({} bytes) sent to elfldr; this copy exits", SELF_ELF.len()),
+        Err(e) => {
+            log!("handover: {e}; this copy stays");
+            return false;
+        }
+    }
+    true
+}
+
+/// (version, len, crc32) of the bundled ampr-emu-ng release (ps5/build.sh checks its SHA-256), read once:
+/// the file itself is not kept in memory. None = no bundle.
+fn bundled_ampr() -> Option<&'static (String, usize, u32)> {
+    static ID: std::sync::OnceLock<Option<(String, usize, u32)>> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let b = bundled(AMPR_ASSET)?;
+        Some((bundled_version("ampr-emu-ng.VERSION")?, b.len(), ampr_index::crc32(&[&b])))
+    })
+    .as_ref()
+}
+/// `<version> <len> <crc32>` of the copy we last wrote (v0.4.0: `<len> <crc32>`). Outside AMPR_DIR:
+/// every file there goes into fakelib/.
 const BUNDLED_MARK: &str = "/data/krakenmount/ampr.bundled";
 const AMPR_RELEASE_URL: &str = "https://api.github.com/repos/quer3q/ampr-emu-ng/releases/latest";
 const AMPR_ASSET: &str = "libSceAmpr.sprx";
@@ -616,8 +663,8 @@ pub(crate) fn is_module(b: &[u8]) -> bool {
     b.starts_with(&[0x7f, 0x45, 0x4c, 0x46]) || b.starts_with(&[0x4f, 0x15, 0x3d, 0x1d])
 }
 
-/// Writes `b` to AMPR_DIR/libSceAmpr.sprx (0777) and records it in BUNDLED_MARK as `version`.
-/// Temp file beside AMPR_DIR, not in it, so a scan never copies a half-written one.
+/// Writes `b` to `path` (0777) and records it in BUNDLED_MARK. The temp file is outside AMPR_DIR,
+/// so a scan never copies a half-written one.
 fn write_ampr(path: &str, b: &[u8], version: &str) -> std::io::Result<()> {
     let tmp = format!("{DATA_DIR}/libSceAmpr.sprx.tmp");
     let r = std::fs::File::create(&tmp)
@@ -628,8 +675,7 @@ fn write_ampr(path: &str, b: &[u8], version: &str) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     r?;
-    // ponytail: no mark = the file reads as hand-placed and is never replaced again (by the bundled
-    // copy or the updater) until deleted; an error here is reported, not undone.
+    // ponytail: a failed mark leaves the file reading as hand-placed (never replaced until deleted).
     write_mark(version, b)
 }
 
@@ -638,35 +684,37 @@ fn write_mark(version: &str, b: &[u8]) -> std::io::Result<()> {
         .map_err(|e| std::io::Error::new(e.kind(), format!("write {BUNDLED_MARK}: {e}")))
 }
 
-/// What AMPR_DIR/libSceAmpr.sprx (`path`) is now given BUNDLED_MARK's text, and whether it equals
-/// the bundled copy. Err: a read error other than NotFound.
+/// What `path` is given BUNDLED_MARK's text, and whether it equals the bundled copy.
 fn read_installed<'a>(path: &str, mark: Option<&'a str>) -> std::io::Result<(Installed<'a>, bool)> {
     let cur = match std::fs::read(path) {
-        Ok(cur) => Some((cur.len(), ampr_index::crc32(&[&cur]), cur == BUNDLED_AMPR)),
+        Ok(cur) => {
+            let (len, crc) = (cur.len(), ampr_index::crc32(&[&cur]));
+            Some((len, crc, bundled_ampr().is_some_and(|b| (b.1, b.2) == (len, crc))))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
     let bundled = cur.is_some_and(|c| c.2);
-    Ok((installed(cur, BUNDLED_AMPR_VERSION.trim(), mark), bundled))
+    Ok((installed(cur, bundled_ampr().map_or("", |b| &b.0), mark), bundled))
 }
 
-/// Puts the bundled libSceAmpr.sprx into AMPR_DIR when it is missing or is a copy we wrote
-/// (bundled or downloaded) that is not newer. A file put there by hand (a debug build, say) is kept.
+/// Puts the bundled libSceAmpr.sprx into AMPR_DIR when missing or an older copy of ours; a hand-placed one is kept.
 fn install_bundled_ampr() {
     let path = format!("{}/{AMPR_ASSET}", cache::AMPR_DIR);
-    let bv = BUNDLED_AMPR_VERSION.trim();
+    // No bundle (logged): what is installed stays.
+    let Some((bv, blen, bcrc)) = bundled_ampr() else { return };
     let mark = std::fs::read_to_string(BUNDLED_MARK).ok();
     match read_installed(&path, mark.as_deref()) {
         Ok((_, true)) => {
-            let want = mark_format(bv, BUNDLED_AMPR.len(), ampr_index::crc32(&[BUNDLED_AMPR]));
+            let want = mark_format(bv, *blen, *bcrc);
             if mark.as_deref() != Some(want.as_str()) {
-                if let Err(e) = write_mark(bv, BUNDLED_AMPR) {
-                    log!("ampr: {e}");
+                if let Err(e) = std::fs::write(BUNDLED_MARK, want) {
+                    log!("ampr: write {BUNDLED_MARK}: {e}");
                 }
             }
             return;
         }
-        Ok((Installed::Ours(v), _)) if newer(v, Some(bv)) => {
+        Ok((Installed::Ours(v), _)) if newer(v, Some(bv.as_str())) => {
             log!("ampr: {path} is ampr-emu-ng {} (newer than the bundled {bv}): kept", v.unwrap_or("?"));
             return;
         }
@@ -680,8 +728,9 @@ fn install_bundled_ampr() {
             return;
         }
     }
-    match write_ampr(&path, BUNDLED_AMPR, bv) {
-        Ok(()) => log!("ampr: installed bundled ampr-emu-ng {bv} ({} bytes) to {path}", BUNDLED_AMPR.len()),
+    let Some(b) = bundled(AMPR_ASSET) else { return };
+    match write_ampr(&path, &b, bv) {
+        Ok(()) => log!("ampr: installed bundled ampr-emu-ng {bv} ({blen} bytes) to {path}"),
         Err(e) => log!("ampr: install bundled ampr-emu-ng to {path}: {e}"),
     }
 }
@@ -708,8 +757,7 @@ pub(crate) fn get_retry(prefix: &str, url: &str, max: usize, attempts: u32) -> R
     Err(last)
 }
 
-/// A hand-placed libSceAmpr.sprx moved aside by a forced update (outside AMPR_DIR: never copied).
-/// ponytail: one backup; a second forced update over another hand-placed file replaces it.
+/// A hand-placed libSceAmpr.sprx moved aside by a forced update. ponytail: one backup, the next replaces it.
 const HAND_BACKUP: &str = "/data/krakenmount/libSceAmpr.sprx.hand";
 const AMPR_MAX: usize = 16 << 20;
 /// One update at a time: the start-up check and the web UI's "Update now" share it.
@@ -721,10 +769,8 @@ fn hand_placed(path: &str) -> Result<bool, String> {
     Ok(inst == Installed::Hand)
 }
 
-/// Installs the latest stable ampr-emu-ng release from GitHub. Without `force` (start-up check):
-/// only when the installed file is ours (or missing) and older; a hand-placed file is kept. With
-/// `force` (web UI): whatever is installed, a hand-placed file moved to HAND_BACKUP first. Returns a
-/// one-line result for the UI (also logged); an install wakes the scan loop to refresh fakelibs.
+/// Installs the latest ampr-emu-ng release: without `force` only over a missing or older copy of
+/// ours; with it over anything (a hand-placed file to HAND_BACKUP). One logged line for the UI.
 fn ampr_update(state: &State, force: bool, attempts: u32) -> Result<String, String> {
     if AMPR_UPDATING.swap(true, Ordering::SeqCst) {
         return Err("an update is already running".into());
@@ -783,7 +829,7 @@ fn ampr_status() -> serde_json::Value {
     let path = format!("{}/{AMPR_ASSET}", cache::AMPR_DIR);
     let mark = std::fs::read_to_string(BUNDLED_MARK).ok();
     let (kind, version) = match read_installed(&path, mark.as_deref()) {
-        Ok((_, true)) => ("bundled", Some(BUNDLED_AMPR_VERSION.trim())),
+        Ok((_, true)) => ("bundled", bundled_ampr().map(|b| b.0.as_str())),
         Ok((Installed::Ours(Some(v)), _)) => ("downloaded", Some(v)),
         // v0.4.0 builds' mark: an older bundled copy.
         Ok((Installed::Ours(None), _)) => ("bundled", None),
@@ -794,8 +840,7 @@ fn ampr_status() -> serde_json::Value {
     serde_json::json!({"kind": kind, "version": version, "updating": AMPR_UPDATING.load(Ordering::SeqCst)})
 }
 
-/// ampr files are loaded by every game's sandbox: 0777 like the caches. A libkernel.sprx there
-/// replaces the system one for every game, which is rarely wanted.
+/// ampr files are loaded by every game's sandbox: 0777 like the caches.
 fn prepare_ampr() {
     let Ok(rd) = std::fs::read_dir(cache::AMPR_DIR) else { return };
     for e in rd.flatten() {
@@ -815,12 +860,11 @@ fn prepare_ampr() {
 /// A scan pass that takes at least this long is logged with its timing.
 const SLOW_PASS_MS: u128 = 1000;
 
-/// ShadowMountPlus's process name (SMP main.c PAYLOAD_NAME): it registers and mounts the same titles.
+/// SMP main.c PAYLOAD_NAME: it registers and mounts the same titles.
 const SMP_PROCESS: &str = "shadowmountplus.elf";
 
-/// ShadowMount+ not running: polls every 2 s, one toast when it starts waiting. kstuff is not waited
-/// for: nothing here needs it, and some kstuff builds do not answer its probe (launch.rs judges kstuff
-/// by whether a fake-signed game starts). The probe's answer is logged once.
+/// Waits (2 s polls, one toast) while ShadowMount+ runs. kstuff is not waited for: some builds do not
+/// answer its probe, which is only logged.
 fn wait_ready(state: &State) {
     match sys::kstuff_probe() {
         (0, false) => log!("kstuff probe: answered"),
@@ -849,20 +893,19 @@ fn wait_ready(state: &State) {
     }
 }
 
-/// SMP auto_remove_missing_games timers (sm_game_cache.c), in memory only: a restart starts over.
+/// SMP auto_remove_missing_games timers (sm_game_cache.c), in memory: a restart starts over.
 #[derive(Default)]
 struct MissingTimers {
     /// Title id -> second (since start) its source was first seen missing.
     since: HashMap<String, u64>,
     /// Removed from the home screen in this run while the source stays missing.
     removed: HashSet<String>,
-    /// Skipped as a real install (register::is_ours), logged once per run.
+    /// Skipped (a real install, or a console install gone), logged once per run.
     skipped: HashSet<String>,
 }
 
 impl MissingTimers {
-    /// `missing`: this pass's unprotected titles with a gone source. Any other title's timer
-    /// resets (source back, DLC, running). Returns the titles missing for `delay` s, not yet removed.
+    /// The titles in `missing` for `delay` s and not yet removed; any other title's timer resets.
     fn due(&mut self, missing: &HashSet<String>, now: u64, delay: u64) -> Vec<String> {
         self.since.retain(|t, _| missing.contains(t));
         self.removed.retain(|t| missing.contains(t));
@@ -884,9 +927,8 @@ fn gone(path: &std::path::Path) -> bool {
         Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ENOTDIR)))
 }
 
-/// Built caches (a `.done` stamp) whose stamp source is gone, as title id -> source. Not a title
-/// this scan lists (moved, or still being copied), a running one, or one with DLC in
-/// /user/addcont/<TID> (SMP keeps those; a stat error there protects too).
+/// Built caches whose stamp source is gone (tid -> source); not a listed, unstable, running or
+/// installed title, nor one with DLC in /user/addcont/<TID> (SMP keeps those).
 fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for e in std::fs::read_dir(cache::CACHES).into_iter().flatten().flatten() {
@@ -908,14 +950,12 @@ fn missing_sources(r: &scan::ScanResult, running: &HashSet<String>) -> HashMap<S
     out
 }
 
-/// An installed title's cache (stamp kind "installed") is never auto-removed: we did not register
-/// it, and uninstalling would remove the real install.
+/// An installed title's cache is never auto-removed: uninstalling would remove the real install.
 fn auto_removable(stamp: &serde_json::Value) -> bool {
     stamp["kind"] != "installed"
 }
 
-/// One auto-remove step after a full scan pass: start/reset timers, then unregister the due
-/// titles as /api/delete does (unmount without force, uninstall); the cache stays for a return.
+/// After a full pass: timers, then the due titles unregistered as /api/delete does; the cache stays.
 fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut MissingTimers, now: u64) {
     if !s.auto_remove_missing {
         *timers = MissingTimers { skipped: std::mem::take(&mut timers.skipped), ..Default::default() };
@@ -930,11 +970,10 @@ fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut M
             return;
         }
         let source = &missing[&tid];
-        // Never uninstall a real installed game that shares the title id; rechecked every pass. A console
-        // install run through ng (scan::installed_pkg) has a pkg stamp whose source is under /user/app.
+        // A console install run through ng: a pkg stamp whose source is under /user/app.
         let console = std::path::Path::new(source.as_str()).starts_with("/user/app");
         if console {
-            // Uninstalled from the console's menu: the console's entry is gone; only our layer can be left.
+            // Uninstalled from the console's menu: only our layer can be left.
             if let Err(e) = register::drop_cache_layer(&tid) {
                 log!("{tid}: console install {source} gone: unmount our layer: {e}; retried next pass");
             } else if timers.skipped.insert(tid.clone()) {
@@ -942,6 +981,7 @@ fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut M
             }
             continue;
         }
+        // Never uninstall a real installed game that shares the title id.
         if let Err(p) = register::is_ours(&tid) {
             if timers.skipped.insert(tid.clone()) {
                 log!("{tid}: auto-remove skipped: an installed copy exists ({})", p.display());
@@ -949,11 +989,11 @@ fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut M
             continue;
         }
         if let Err(e) = register::unmount_title(&tid) {
-            // Retried next pass: a busy mount means the title is in use.
+            // A busy mount means the title is in use: retried next pass.
             log!("{tid}: auto-remove: unmount ({source}): {e}");
             continue;
         }
-        // ponytail: a failed uninstall is logged once and not retried until the source returns or a restart.
+        // ponytail: a failed uninstall is not retried until the source returns or a restart.
         timers.removed.insert(tid.clone());
         match register::uninstall(&tid) {
             Ok(()) => {
@@ -968,9 +1008,8 @@ fn auto_remove(state: &State, s: &Settings, r: &scan::ScanResult, timers: &mut M
 }
 
 fn main() {
-    // ponytail: umask 0 for the whole payload, so every dir/file it creates is 0777/0666 (as SMP,
-    // which mkdirs 0777) whatever elfldr passes: the game and the system services (save data,
-    // trophies) read them with another uid. Code that wants a narrower mode sets it explicitly.
+    // ponytail: umask 0 for the whole payload (as SMP): games and system services read our files
+    // with another uid. Code that wants a narrower mode sets it explicitly.
     unsafe { libc::umask(0) };
     // panic=abort: record the panic in kraken.log before the payload dies.
     std::panic::set_hook(Box::new(|info| sys::log_line(&format!("PANIC: {info}"))));
@@ -982,6 +1021,11 @@ fn main() {
     }
     let s = config::load();
     sys::LOG_FILE.store(s.log, Ordering::Relaxed);
+    // Stage 2 only: stage 1 takes the port, toasts and runs everything below.
+    #[cfg(feature = "self-copy")]
+    if handover() {
+        return;
+    }
     let Some(listener) = web::take_port(&s.web_ui) else {
         toast(&s, &i18n::port_busy(i18n::lang(), web::PORT));
         return;
@@ -989,7 +1033,6 @@ fn main() {
     toast(&s, i18n::started(i18n::lang()));
     install_bundled_ampr();
     prepare_ampr();
-    std::thread::spawn(save_self_copy);
     update::spawn_check();
     // ponytail: debug turned on later takes effect at the next start.
     if s.debug {
@@ -1005,16 +1048,14 @@ fn main() {
     }
     let web_state = state.clone();
     std::thread::spawn(move || web::serve(web_state, listener));
-    let smp_state = state.clone();
-    std::thread::spawn(move || web::serve_smp(smp_state));
     // The web UI is up; nothing mounts until ShadowMount+ is gone.
     wait_ready(&state);
     // After wait_ready: ShadowMount+ writes the same fan byte.
     fan::ready(&state);
-    // Before the watcher and the first pass: doubled layers of ours at /system_ex/app/<TID> (an earlier copy).
+    // Before the watcher and the first pass: doubled layers of ours left by an earlier copy.
     {
         let s = state.settings.lock().unwrap().clone();
-        let roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
+        let roots = storage::owned_roots(&s.scan_paths);
         register::reset_duplicate_layers(|tid, fstype, from| ours(fstype, from, tid, &roots));
     }
     let (titles, running) = (state.titles.clone(), state.running.clone());
@@ -1029,18 +1070,17 @@ fn main() {
         loop {
             let t0 = std::time::Instant::now();
             launch::watch(titles.clone(), running.clone());
-            // A watcher that fails again at once backs off up to a minute instead of filling the log.
+            // A watcher that fails at once backs off up to a minute.
             wait = if t0.elapsed().as_secs() < 5 { (wait * 2).min(60) } else { 2 };
             std::thread::sleep(std::time::Duration::from_secs(wait));
         }
     });
     let (mut registered, mut failed) = (HashSet::new(), HashMap::new());
-    // Auto-remove timers start only after the first full pass: a drive not mounted yet at start
-    // looks like a missing source until then (the delay covers the rest).
+    // Auto-remove timers start after the first full pass: a drive not mounted yet looks missing.
     let (mut timers, mut full_pass, t0) = (MissingTimers::default(), false, std::time::Instant::now());
+    let mut total_at: Option<Instant> = None;
     shutdown::spawn(state.clone());
     loop {
-        // Console shutting down (shutdown::release_all): nothing is scanned or mounted again.
         if shutdown::stopping() {
             // Rest mode: missing timers restart at wake, so a drive slow to come back keeps its tiles.
             if shutdown::sleeping() {
@@ -1050,17 +1090,16 @@ fn main() {
             std::thread::sleep(Duration::from_secs(1));
             continue;
         }
-        // A game runs: nothing that could touch its app0 or /system_ex mount. Rescan, rebuild
-        // and purge requests stay queued (forced / purge) for after it exits. A running homebrew
-        // does not pause the loop (game_running); process() skips its title, purge waits.
-        // ponytail: polls every 2 s instead of a wake from the watcher.
+        // A game runs: nothing touches its app0 or /system_ex mount; requests stay queued. A running
+        // homebrew does not pause the loop. ponytail: polls every 2 s instead of a wake from the watcher.
         if state.game_running() {
+            // It may write into its cache (/app0).
+            CACHES_CHANGED.store(true, Ordering::SeqCst);
             state.busy.store(false, Ordering::SeqCst);
             std::thread::sleep(Duration::from_secs(2));
             continue;
         }
-        // Scanning is off (Settings, until restart): what is registered and mounted stays; rescan,
-        // rebuild and purge requests stay queued. /api/scanning wakes the loop when it is turned on.
+        // Scanning off (until restart): mounts stay, requests stay queued; /api/scanning wakes the loop.
         if state.scan_off.load(Ordering::SeqCst) {
             state.busy.store(false, Ordering::SeqCst);
             state.wait(Duration::from_secs(60));
@@ -1068,8 +1107,7 @@ fn main() {
         }
         // Held to the end of the pass (dropped at `continue` and before the wait): /api/delete waits on it.
         let work = state.work.lock().unwrap();
-        // A self-update is under way: the new copy quits this one soon, not in the middle of a build.
-        // Stopping: release_all may have waited for this lock; the loop's top check takes over.
+        // A self-update: the new copy quits this one soon. Stopping: release_all may have waited for this lock.
         if update::holding() || shutdown::stopping() {
             drop(work);
             state.busy.store(false, Ordering::SeqCst);
@@ -1077,11 +1115,25 @@ fn main() {
             continue;
         }
         let pass = std::time::Instant::now();
-        // Loaded under the settings lock: web.rs change_settings (an exclusion) loads, saves and
-        // applies under it too, so this pass never puts an older copy back over a newer one.
+        // Loaded under the settings lock, as web.rs change_settings saves: never an older copy over a newer one.
         let s = {
             let mut cur = state.settings.lock().unwrap();
-            *cur = config::load();
+            // A failed read keeps the last settings (the defaults would drop scan paths and hides).
+            static LAST_ERR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+            match config::try_load() {
+                Ok(new) => {
+                    *cur = new;
+                    LAST_ERR.lock().unwrap().clear();
+                }
+                Err(e) => {
+                    let e = e.to_string();
+                    let mut last = LAST_ERR.lock().unwrap();
+                    if *last != e {
+                        log!("config {}: cannot read: {e}; keeping the last settings", config::CONFIG_PATH);
+                        *last = e;
+                    }
+                }
+            }
             cur.clone()
         };
         sys::LOG_FILE.store(s.log, Ordering::Relaxed);
@@ -1094,9 +1146,8 @@ fn main() {
         if state.game_running() || shutdown::stopping() {
             continue;
         }
-        // Purge after the scan, so `keep` is this scan's library and every kept title rebuilds below.
-        // purge() empties kept caches too, and a source still being copied is not rebuilt this pass:
-        // the request waits until no source is in flight.
+        // Purge after the scan, so `keep` is this library and rebuilds below. It empties kept caches
+        // too, and an unstable source is not rebuilt this pass: it waits until none is in flight.
         static PURGE_WAIT_LOGGED: AtomicBool = AtomicBool::new(false);
         if !r.unstable.is_empty() && state.purge.load(Ordering::SeqCst) {
             if !PURGE_WAIT_LOGGED.swap(true, Ordering::SeqCst) {
@@ -1105,34 +1156,46 @@ fn main() {
         } else if !state.paused() && state.purge.swap(false, Ordering::SeqCst) {
             // paused, not game_running: purge() would empty a running homebrew's mounted cache too.
             PURGE_WAIT_LOGGED.store(false, Ordering::SeqCst);
+            CACHES_CHANGED.store(true, Ordering::SeqCst);
             let keep: Vec<String> = r.games.iter().map(|g| g.title_id.clone()).collect();
-            match cache::purge(&keep) {
-                Ok(()) => log!("caches purged; {} kept for rebuild", keep.len()),
-                Err(e) => log!("purge {}: {e}", cache::CACHES),
+            let done = match cache::purge(&keep, &|| state.paused() || shutdown::stopping()) {
+                Ok(true) => {
+                    log!("caches purged; {} kept for rebuild", keep.len());
+                    true
+                }
+                Ok(false) => {
+                    // A game started or a stop began: the rest (and the rebuilds) go in a later pass.
+                    log!("purge stopped early; it finishes after the game or the stop");
+                    state.purge.store(true, Ordering::SeqCst);
+                    false
+                }
+                Err(e) => {
+                    log!("purge {}: {e}", cache::CACHES);
+                    true
+                }
+            };
+            if done {
+                state.forced.lock().unwrap().extend(keep);
             }
-            state.forced.lock().unwrap().extend(keep);
         }
         publish(&state, &r);
-        // Image mounts no source of this scan uses (image deleted, moved or unplugged) are released
-        // before the games are processed, so a moved image's title sees its old folder gone (Moved).
-        // A scan error on a path inside a mount (an image found inside an image) keeps that mount too.
-        // A .ffpfsc game keeps both its container mount (image) and its inner mount (path).
-        // A duplicate image keeps no mount: one attached while it still won is released here.
+        // Image mounts no source uses are released before processing, so a moved image's title sees
+        // its old folder gone (Moved). Kept: a .ffpfsc's container and inner mount, a mount holding a
+        // scan error's path, an unstable image's. A duplicate image keeps none.
         let keep: HashSet<PathBuf> = r.games.iter().chain(r.duplicates.iter().filter(|d| d.image.is_none()))
             .flat_map(|g| [g.image.as_deref().map(image::mount_point), image::mount_of(&g.path)])
             .flatten()
             .chain(r.unstable.iter().map(|(p, _)| p.as_path()).filter(|p| image::is_image(p)).map(image::mount_point))
             .chain(r.errors.iter().filter_map(|(p, _)| image::mount_of(p)))
             .collect();
-        // A running homebrew (the loop goes on for it) may run from an image: release_unused leaves its mounts.
+        // A running homebrew may run from an image: release_unused leaves its mounts.
         let running: Vec<String> = state.running.lock().unwrap().iter().cloned().collect();
         image::release_unused(&keep, &running);
-        // A source that left the scan (USB unplugged) goes through register::mount again when back.
-        // A source still being copied stays registered (skipped this pass, not gone).
+        // A source that left the scan is mounted again when back; an unstable one stays registered.
         registered.retain(|t| r.games.iter().any(|g| &g.title_id == t)
             || r.unstable.iter().any(|(_, u)| u.as_ref() == Some(t)));
         failed.retain(|p, _| r.games.iter().any(|g| &g.path == p));
-        // Built caches are overlaid at launch from the start, not only once the scan reaches them.
+        // Built caches are overlaid at launch before the scan reaches them.
         state.titles.lock().unwrap().extend(
             r.games.iter().filter(|g| cache::built_at(&g.title_id).is_some()).map(|g| g.title_id.clone()),
         );
@@ -1144,12 +1207,11 @@ fn main() {
                 full = false;
                 break;
             }
-            // Checked per title; a build already under way cannot mount after release_all (register refuses).
+            // A build already under way cannot mount after release_all: register refuses.
             if shutdown::stopping() {
                 break;
             }
-            // Excluded since this pass loaded the settings (/api/v1/manual/remove, uninstall).
-            // ponytail: a title staged before the change is still installed by install_staged below.
+            // Excluded since this pass loaded the settings. ponytail: one already staged is still installed.
             let out = {
                 let cur = state.settings.lock().unwrap();
                 scan::excluded(src.origin(), &cur.exclude, &cur.include)
@@ -1162,10 +1224,8 @@ fn main() {
         if shutdown::stopping() {
             continue;
         }
-        // Not once a game has started (nothing registers while a game runs): the staged titles are
-        // not in `registered`, so the pass after the game exits stages them again and installs them.
-        // ponytail: a title already on the home screen (a rebuild) is only remounted then; its
-        // app.db row keeps the old version and name until its next full register.
+        // Not once a game has started: the staged titles, not in `registered`, are staged again after it.
+        // ponytail: a rebuilt title already on the home screen keeps its app.db version and name.
         if !state.game_running() {
             install_staged(&state, &s, &mut staged, &mut registered, &mut failed);
             register::sync_snd0info_if_changed(&registered);
@@ -1174,9 +1234,12 @@ fn main() {
             auto_remove(&state, &s, &r, &mut timers, t0.elapsed().as_secs());
         }
         full_pass |= full;
-        *state.cache_total.lock().unwrap() = cache::total_size();
+        // Walks every cache file: only after a change, else once a minute (a /api/delete of a cache).
+        if CACHES_CHANGED.swap(false, Ordering::SeqCst) || total_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+            *state.cache_total.lock().unwrap() = cache::total_size();
+            total_at = Some(Instant::now());
+        }
         check_space(&state, &s);
-        // A quick pass every scan_interval would flood the log: only a slow one is logged.
         let pass_ms = pass.elapsed().as_millis();
         if pass_ms >= SLOW_PASS_MS {
             log!("scan pass: {} games in {pass_ms} ms (scan {scan_ms} ms)", r.games.len());

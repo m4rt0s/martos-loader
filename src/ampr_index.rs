@@ -1,11 +1,7 @@
-//! Writes ampr_emu.index (AMPRIDX3) and ampr_assets.index (AMPRPAK4) so ampr-emu-ng serves the
-//! .pkg as an LZ4-mode pack of RAW and KRAKEN chunks (one per Kraken block, ng/KRAKEN.md) from
-//! one volume, the .pkg named in /app0/kraken.image (pack_id 0).
-//! Layouts follow ampr-emu-ng `ampr-format/src/index.rs`, `ampr-lz4/src/manifest.rs` (the
-//! runtime runs the full `Manifest::open` on load) and the dump-forge writers
-//! (the vendored fpkg crate's `ampr_index.rs`, `ps5-dump-forge-lz4/src/writer.rs`).
-//! Manifest record i is AMPRIDX3 id i + 1, so both list the same files in the same sorted order.
-//! Directories are not records: the runtime derives them from the sorted file paths.
+//! Writes ampr_emu.index (AMPRIDX3) and ampr_assets.index (AMPRPAK4) so ampr-emu-ng serves the .pkg as an LZ4-mode pack
+//! of RAW and KRAKEN chunks (one per Kraken block, ng/KRAKEN.md), the .pkg named in /app0/kraken.image being pack 0.
+//! Layouts follow ampr-emu-ng `ampr-format/src/index.rs`, `ampr-lz4/src/manifest.rs` (full `Manifest::open` at load) and the
+//! dump-forge writers. Manifest record i = AMPRIDX3 id i + 1 (same sorted order). Directories are derived from file paths.
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
 
@@ -18,10 +14,8 @@ pub struct IndexFile {
     pub chunks: Option<Vec<Chunk>>,
 }
 
-/// One Kraken block of a packed file: `stored_len` bytes at `pkg_off` in kraken.pkg that
-/// decode to `raw_len` bytes (the block's logical length; the file's tail block may run past
-/// the file's end). `stored_len` 0 (and `kraken` None): a sparse hole, `raw_len` zeros, served
-/// as a RAW chunk of the zero volume (pack 1, `kraken_zero.dat`).
+/// One Kraken block of a packed file: `stored_len` bytes at `pkg_off` decoding to `raw_len` bytes (the tail block may run
+/// past the file's end). `stored_len` 0 (`kraken` None): a sparse hole, `raw_len` zeros, a RAW chunk of the zero volume (pack 1).
 pub struct Chunk {
     pub pkg_off: u64,
     pub stored_len: u32,
@@ -68,10 +62,8 @@ const CHUNK_STREAMING: u8 = 2;
 const CHUNK_PAGE_CONTAINED: u8 = 4;
 const CHUNK_PAGE_ALIGNED: u8 = 8;
 const PACK_IO_PAGE_LAYOUT: u32 = 2;
-/// The zero volume: an AMPRDAT3 file in the cache (pack 1, seen as /app0/kraken_zero.dat) of
-/// one header page and BLOCK zeros. Every hole chunk is a RAW chunk of it at offset PAGE; pkg
-/// mode serves packs 1 and up as ordinary AMPRDAT3 volumes (ng `ampr-sys` rt/pack/pkg.rs
-/// `build_pack_path_pkg`, `validate_data_header_pkg`).
+/// The zero volume: an AMPRDAT3 cache file (pack 1, /app0/kraken_zero.dat), one header page and BLOCK zeros; every hole
+/// chunk is a RAW chunk of it at offset PAGE. Pkg mode serves packs 1+ as ordinary AMPRDAT3 volumes (ng rt/pack/pkg.rs).
 const ZERO_NAME: &str = "kraken_zero.dat";
 const ZERO_PACK: u64 = 1;
 const ZERO_SIZE: u64 = PAGE + BLOCK;
@@ -143,9 +135,8 @@ fn put64(b: &mut [u8], at: usize, v: u64) {
     b[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 
-/// AMPRIDX3 image of `rows` (already sorted by folded path, no duplicates):
-/// records (path off/len u32, size u64, mtime i64), NUL-terminated path blob, 16-aligned
-/// linear-probe slot table of next_pow2(2n) slots (hash u64, 1-based id u32, flags u32).
+/// AMPRIDX3 image of `rows` (sorted by folded path, no duplicates): records, NUL-terminated path blob,
+/// 16-aligned linear-probe slot table of next_pow2(2n) slots.
 fn build_index(rows: &[(String, u64)], mtime: i64) -> Vec<u8> {
     let mut records = Vec::with_capacity(rows.len() * IDX_RECORD);
     let mut paths = Vec::new();
@@ -202,10 +193,8 @@ struct Plan {
     zeros: bool,
 }
 
-/// One chunk per Kraken block at block_shift 18 (manifest.rs `validate_file`: chunk_count =
-/// ceil(size / block), chunk i decodes to min(block, size - i * block) bytes). A RAW tail block
-/// past the file's end is cut to the file; a KRAKEN one is a full 256 KiB block decoded whole
-/// (CHUNK_KRAKEN_FULL). `vol_size` is the page-rounded volume size.
+/// One chunk per Kraken block at block_shift 18 (manifest.rs `validate_file`). A RAW tail block past the file's end is cut;
+/// a KRAKEN one is a full 256 KiB block decoded whole (CHUNK_KRAKEN_FULL). `vol_size` is the page-rounded volume size.
 fn plan(path: &str, size: u64, blocks: &[Chunk], vol_size: u64) -> Result<Plan> {
     let fail = |at: u64, why: &str| bad(format!("{path}: block at pkg offset {at:#x}: {why}"));
     if blocks.len() as u64 != size.div_ceil(BLOCK) {
@@ -251,9 +240,8 @@ fn plan(path: &str, size: u64, blocks: &[Chunk], vol_size: u64) -> Result<Plan> 
         }
         let contained = stored <= PAGE && at / PAGE == (end - 1) / PAGE;
         let aligned = at % PAGE == 0 && (stored > PAGE || contained);
-        // KRAKEN and RAW chunks are both exempt from the page-layout rules in our ng fork
-        // (ng/KRAKEN.md): the runtime reads the covering page window at any offset. Not marking
-        // files STREAMING keeps ng's decoded cache on for them (caches.rs refuses STREAMING).
+        // KRAKEN and RAW chunks are exempt from the page-layout rules in our ng fork (ng/KRAKEN.md). Not marking files
+        // STREAMING keeps ng's decoded cache on for them (caches.rs refuses STREAMING).
         flags |= if contained { CHUNK_PAGE_CONTAINED } else { 0 } | if aligned { CHUNK_PAGE_ALIGNED } else { 0 };
         out.push((loc, (stored as u32 - 1) | codec << 20, flags));
     }
@@ -261,9 +249,8 @@ fn plan(path: &str, size: u64, blocks: &[Chunk], vol_size: u64) -> Result<Plan> 
     Ok(Plan { chunks, flags: FILE_PACKED, zeros })
 }
 
-/// Whether `chunks` can be packed as `plan` packs them (the 256 KiB block grid). cache.rs extracts
-/// any file this refuses: holes that do not start and end on that grid, or a short compressed
-/// block decoding past the file's end (several small files packed into one block).
+/// Whether `chunks` can be packed as `plan` packs them (the 256 KiB grid). cache.rs extracts any file this refuses:
+/// holes off the grid, or a short compressed block decoding past the file's end.
 pub fn packable(size: u64, chunks: &[Chunk]) -> bool {
     plan("", size, chunks, KRAKEN_OFFSET_LIMIT - 1).is_ok()
 }
@@ -280,9 +267,8 @@ fn pack_record(file_size: u64, payload: u64, name: (u32, u32)) -> Vec<u8> {
     pack
 }
 
-/// The zero volume's AMPRDAT3 file (`ZERO_SIZE` bytes) for manifest `build_id`, as
-/// ampr-lz4 `check_volume_header` checks it: version 3, header size, pack id, pack flags,
-/// build id, payload offset and size, header CRC (taken with its own field zeroed).
+/// The zero volume's AMPRDAT3 file (`ZERO_SIZE` bytes) for manifest `build_id`, as ampr-lz4 `check_volume_header` checks it
+/// (header CRC taken with its own field zeroed).
 fn zero_volume(build_id: &[u8]) -> Vec<u8> {
     let mut v = vec![0u8; ZERO_SIZE as usize];
     v[..8].copy_from_slice(DAT_MAGIC);
@@ -298,10 +284,8 @@ fn zero_volume(build_id: &[u8]) -> Vec<u8> {
     v
 }
 
-/// AMPRPAK4 image: 128-byte header, file records, chunk records, the pack records (the .pkg,
-/// then the zero volume when a hole is packed), strings (paths, then the volume names).
-/// `rows` pairs each sorted logical path with its file. Also returns whether the zero volume
-/// is used.
+/// AMPRPAK4 image: 128-byte header, file records, chunk records, pack records (.pkg, then the zero volume if a hole is packed),
+/// strings. `rows` pairs each sorted logical path with its file. Also returns whether the zero volume is used.
 fn build_manifest(rows: &[(String, &IndexFile)], mtime: i64, pkg_len: u64) -> Result<(Vec<u8>, bool)> {
     let vol_size = pkg_len.next_multiple_of(PAGE).max(2 * PAGE);
     let mut strings = Vec::new();
@@ -396,9 +380,7 @@ fn write_atomic(dir: &Path, name: &str, data: &[u8]) -> Result<()> {
     std::fs::rename(&tmp, dir.join(name))
 }
 
-/// Writes both index files into `dir` (the game's cache dir, seen as /app0).
-/// `pkg` is the .pkg (ng opens the path in /app0/kraken.image): its size bounds the volume and its mtime goes in
-/// every record.
+/// Writes both index files into `dir` (the game's cache dir, /app0). `pkg` bounds the volume size; its mtime goes in every record.
 pub fn write(dir: &Path, pkg: &Path, files: &[IndexFile]) -> std::io::Result<()> {
     let meta = std::fs::metadata(pkg)?;
     let mtime = meta

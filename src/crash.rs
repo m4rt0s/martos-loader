@@ -1,8 +1,6 @@
-//! Game crashes: when an app crashes, the PS5 writes /user/devlog/system/sce_coredumps.0/<TID>_<n>/
-//! (the dump `prosperocore-<n>-0x<pid>-<process>.prosperodmp` inside) and deletes it seconds later.
-//! The launch watcher looks there when a game it mounted exits and once more when that session's
-//! cleanup ends, matching the dump by pid (launch.rs on_exit). The last crash of each title is kept
-//! in FILE, so it is still there after a payload restart or a reboot. See DESIGN.md "Crash report".
+//! Game crashes: the PS5 writes DIR/<TID>_<n>/prosperocore-<n>-0x<pid>-<process>.prosperodmp and
+//! deletes it seconds later; launch.rs on_exit matches it by pid. The last crash per title is kept in
+//! FILE (DESIGN.md "Crash report").
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -14,7 +12,7 @@ pub const FILE: &str = "/data/krakenmount/crashes.json";
 pub struct Crash {
     /// Unix seconds.
     pub at: u64,
-    /// From the dump's file name ("eboot.bin").
+    /// "eboot.bin"
     pub process: String,
     /// The console's crash folder name ("PPSA22327_1795166239").
     pub folder: String,
@@ -79,7 +77,7 @@ pub fn load_from(path: &Path) -> HashMap<String, Crash> {
         .collect()
 }
 
-/// Temp file + rename: a crash while writing never leaves a half file.
+/// Temp file + rename: never a half file.
 pub fn save_to(path: &Path, crashes: &HashMap<String, Crash>) -> std::io::Result<()> {
     let map: serde_json::Map<String, serde_json::Value> = crashes
         .iter()
@@ -93,12 +91,24 @@ pub fn save_to(path: &Path, crashes: &HashMap<String, Crash>) -> std::io::Result
     std::fs::rename(&tmp, path)
 }
 
-/// The last crash of each title, from FILE.
+/// FILE's parse, kept while its (inode, size, mtime) holds: `/api/state` asks on every UI poll.
+static MEMO: std::sync::Mutex<Option<((u64, u64, i64, i64), HashMap<String, Crash>)>> = std::sync::Mutex::new(None);
+
 pub fn load() -> HashMap<String, Crash> {
-    load_from(Path::new(FILE))
+    use std::os::unix::fs::MetadataExt;
+    // ponytail: a rewrite with the same inode, size and mtime (ns) keeps the old parse; save_to renames, so a new inode.
+    let Ok(m) = std::fs::metadata(FILE) else { return HashMap::new() };
+    let key = (m.ino(), m.size(), m.mtime(), m.mtime_nsec());
+    let mut memo = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, map)) = memo.as_ref().filter(|(k, _)| *k == key) {
+        return map.clone();
+    }
+    let map = load_from(Path::new(FILE));
+    *memo = Some((key, map.clone()));
+    map
 }
 
-/// Looks for the dump of `pid`; when there is one, records it as `tid`'s last crash. `when` is for the log.
+/// Records the dump of `pid`, when there is one, as `tid`'s last crash. `when` is for the log.
 pub fn check(tid: &str, pid: libc::pid_t, status: &str, when: &str) -> bool {
     let Some((folder, process)) = find_in(Path::new(DIR), tid, pid) else { return false };
     log!("{tid}: crashed ({process}, {status}), dump found {when}; the console's crash dump: {DIR}/{folder}");

@@ -74,9 +74,13 @@ pub struct ScanResult {
     pub packages: Vec<Package>,
 }
 
-/// Seconds since the youngest max(mtime, ctime) of `paths` when that is under `wait` (SMP
-/// sm_stability.c); None = stable. A clock in the future (negative age) counts as stable, as in SMP.
-/// A path that cannot be stat'ed is ignored here (the scan reports it).
+/// Seconds since the youngest max(mtime, ctime) of `paths` when under `wait` (SMP sm_stability.c); None = stable.
+/// A future clock counts as stable, as in SMP; unstat-able paths are ignored (the scan reports them).
+/// `still_written`, or 0 while a Files job writes at `path` (the mtime check is off at wait 0).
+fn in_flight(probe: &[PathBuf], path: &Path, wait: u64) -> Option<u64> {
+    still_written(probe, wait).or_else(|| crate::files::writing(path).then_some(0))
+}
+
 pub fn still_written(paths: &[PathBuf], wait: u64) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
     if wait == 0 {
@@ -197,9 +201,8 @@ fn le64(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
 }
 
-/// Offset of the CNT header from a package's first bytes (SMP parse_package): `\x7FFIH` version 3
-/// -> LE u64 at 0x58; `\x7FLIH` version 1 -> LE u64 at 0x30 (a delta patch); `\x7FCNT` -> 0.
-/// None for any other magic or version, or an offset inside the outer header.
+/// Offset of the CNT header (SMP parse_package): `\x7FFIH` v3 -> LE u64 at 0x58; `\x7FLIH` v1 -> at 0x30 (delta patch);
+/// `\x7FCNT` -> 0. None for other magic/version or an offset inside the outer header.
 pub fn cnt_offset(outer: &[u8]) -> Option<(u64, bool)> {
     let version = || outer.get(6..8).map(|v| u16::from_le_bytes([v[0], v[1]]));
     let wrapped = |at| le64(outer, at).filter(|&base| base >= CNT_LEN as u64);
@@ -221,14 +224,11 @@ fn title_of(content_id: &str) -> Option<String> {
     content_id.get(7..16).filter(|t| valid_tid(t)).map(str::to_owned)
 }
 
-/// Package kind and content id from a CNT header (SMP sm_pkg.c parse_package): content type 0x1B,
-/// 0x1C, 0x21 -> Dlc; a delta (LIH, container type low byte 0x1E or high byte 0x41), category
-/// gp/gpd/ps5dp, or the patch flags outside a media remaster -> Patch; else Base. `category` is
-/// the pkg's param.sfo CATEGORY, "" when unknown. None without a valid content id holding a game
-/// title id. A base CATEGORY (gd, gde, gdc, gdp) that disagrees with a Patch from the flags
-/// gives Base: SMP marks that kind not confident and skips the package, here it goes the FPKG
-/// path as on main. ponytail: the rest of SMP's confidence check (known content types, other
-/// disagreeing categories) is not ported; an unusual base package is still Base.
+/// Package kind and content id from a CNT header (SMP parse_package): content type 0x1B/0x1C/0x21 -> Dlc; delta (LIH,
+/// container type low byte 0x1E or high 0x41), category gp/gpd/ps5dp, or patch flags outside a media remaster -> Patch; else Base.
+/// `category` is the param.sfo CATEGORY ("" unknown). None without a content id holding a game title id.
+/// A base CATEGORY (gd, gde, gdc, gdp) disagreeing with a flags Patch gives Base (SMP skips it; here it goes the FPKG path).
+/// ponytail: the rest of SMP's confidence check is not ported.
 pub fn classify(cnt: &[u8], delta: bool, category: &str) -> Option<(PkgKind, String)> {
     if cnt.len() < CNT_LEN || &cnt[..4] != b"\x7FCNT" {
         return None;
@@ -309,9 +309,7 @@ fn memo_is_package(path: &Path) -> bool {
     memo.get(path).is_some_and(|(_, _, c)| c.as_ref().is_some_and(|c| c.0 != PkgKind::Base))
 }
 
-/// A package classified from its outer and CNT headers (SMP parse_package); None when it has no
-/// CNT header `classify` accepts. Category, name and version come from the CNT entry table
-/// (`pkg_param_entries`).
+/// A package classified from its outer and CNT headers (SMP parse_package); None without an acceptable CNT header.
 fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
     use std::os::unix::fs::FileExt;
     let f = fs::File::open(path)?;
@@ -339,9 +337,8 @@ fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
     Ok(Some((kind, content_id, title_id, name, version)))
 }
 
-/// (param.sfo CATEGORY or "", (name, version)) from the CNT entry table at `base` (SMP
-/// read_pkg_sfo): param.json (our `parse_param`) first, else param.sfo TITLE and APP_VER.
-/// Unreadable entries give "" and None.
+/// (param.sfo CATEGORY or "", (name, version)) from the CNT entry table at `base` (SMP read_pkg_sfo):
+/// param.json first, else param.sfo TITLE and APP_VER.
 fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, Option<(String, String)>) {
     use std::os::unix::fs::FileExt;
     let (Some(count), Some(table)) = (be32(cnt, 0x10), be32(cnt, 0x18)) else { return (String::new(), None) };
@@ -414,10 +411,8 @@ fn cached_sources() -> HashMap<PathBuf, String> {
         .collect()
 }
 
-/// (title id, name, version) from the cache's sce_sys/param.json when that cache was built from `pkg`
-/// after the pkg's last change and its stamp has the pkg's current size (a same-name replacement
-/// that kept an older mtime differs in size). ponytail: trusts the cache; the .pkg is opened only
-/// for its memoized class (`pkg_class`), not for its param.
+/// (title id, name, version) from the cache's sce_sys/param.json when built from `pkg` after its last change and the stamp
+/// matches its size (a same-name replacement can keep an older mtime). ponytail: trusts the cache.
 fn cached_param(cached: &HashMap<PathBuf, String>, pkg: &Path, size: u64, mtime: SystemTime) -> Option<(String, String, String)> {
     let dir = crate::cache::dir(cached.get(pkg)?);
     let done = dir.join(crate::cache::DONE);
@@ -443,12 +438,9 @@ fn scan_error(result: &mut ScanResult, path: PathBuf, error: impl std::fmt::Disp
     result.errors.push((path, message));
 }
 
-/// Duplicate rule: the lowest `rank` wins; on an equal rank the first source in scan order wins
-/// and the others go to `duplicates`. A source still being copied (`source` None) claims its title
-/// id the same way, so a mid-copy winner keeps the other copy out of the library (an unstable
-/// loser claims nothing); it itself goes only to `unstable`. A `nested` source (one folder below
-/// a root, scanned after every root's own entries) never beats a holder: an old copy kept in a
-/// subfolder cannot take over a game that already runs from a root.
+/// Duplicate rule: lowest `rank` wins; on a tie the first source in scan order, the others go to `duplicates`.
+/// A source still being copied (`source` None) claims its id too (an unstable loser claims nothing) and goes only to `unstable`.
+/// A `nested` source never beats a holder: an old copy in a subfolder cannot take over a game running from a root.
 fn claim<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Option<T>>,
             duplicates: &mut Vec<T>, tid: &str, rank: u8, nested: bool, source: Option<T>) {
     match seen.get(tid) {
@@ -467,9 +459,8 @@ fn claim<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Opt
     }
 }
 
-/// Claims before any root entry: the title being installed now is reserved at rank 0 with no
-/// source (its FPKG becomes a duplicate and is not registered again mid-install), then each
-/// installed game (installed::list, which leaves out titles with a marker) at rank 0.
+/// Claims before any root entry: the title being installed is reserved at rank 0 with no source (its FPKG becomes
+/// a duplicate), then each installed game (installed::list, minus titles with a marker) at rank 0.
 fn claim_installed<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &mut Vec<Option<T>>,
                       duplicates: &mut Vec<T>, installing: Option<&str>, installed: Vec<(String, T)>) {
     if let Some(tid) = installing {
@@ -511,16 +502,11 @@ fn is_backports(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("backports"))
 }
 
-/// Candidate sources of one root: (its own entries sorted, the nested ones). Nested = the entries,
-/// sorted, of each subfolder that is not a game folder, not `backports`, not a dot entry and not
-/// itself a root, down to `depth` levels below the root (SMP scan_depth: 1 = the root's entries,
-/// 2 = also theirs). A drive root (/mnt/usbN, /mnt/extN) walks one level less: its homebrew and
-/// etaHEN/games are roots of their own, and reading every top folder of a drive (Movies/...) each
-/// pass costs too much on USB (the default 2 reads nothing below a drive root). A path already in
-/// `listed` (this pass) is left out.
-/// An excluded folder is opened only when an `include` entry lies under it (include_below), and
-/// then only for the entries `excluded` lets through; it is never a candidate itself.
-/// ponytail: the same depth limit holds for an include: one deeper than `depth` is not found.
+/// Candidate sources of one root: (its own entries sorted, the nested ones). Nested = entries of each subfolder that is not a
+/// game folder, `backports`, a dot entry or a root, down to `depth` (SMP scan_depth: 1 = root's entries). A drive root walks one
+/// level less: reading every top folder of a USB drive each pass costs too much. A path already in `listed` is left out.
+/// An excluded folder is opened only for an `include` below it (include_below), never a candidate itself.
+/// ponytail: the depth limit holds for an include too.
 #[allow(clippy::too_many_arguments)]
 fn candidates(root: &Path, roots: &[String], exclude: &[String], include: &[String], depth: u8, listed: &mut HashSet<PathBuf>, result: &mut ScanResult) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let (mut top, mut nested) = (Vec::new(), Vec::new());
@@ -548,9 +534,8 @@ fn candidates(root: &Path, roots: &[String], exclude: &[String], include: &[Stri
     (top, nested)
 }
 
-/// Adds the entries of `dir` (level `level` below the root) to `nested`, then those of its
-/// subfolders while `level < depth`. A game folder, a scan root and a file are not opened. An
-/// excluded entry is opened only for an `include` below it, as in `candidates`.
+/// Adds the entries of `dir` (`level` below the root) to `nested`, then its subfolders while `level < depth`.
+/// Game folders, roots and files are not opened; an excluded entry only for an `include` below it.
 #[allow(clippy::too_many_arguments)]
 fn descend(dir: &Path, level: u8, depth: u8, roots: &[String], exclude: &[String], include: &[String], listed: &mut HashSet<PathBuf>, nested: &mut Vec<PathBuf>, result: &mut ScanResult) {
     // Our own caches (an FPKG cache's app0 looks like a game folder) and image mounts (sources already).
@@ -578,10 +563,8 @@ fn descend(dir: &Path, level: u8, depth: u8, roots: &[String], exclude: &[String
     }
 }
 
-/// Whether the scan skips `path`: the most specific `exclude` or `include` entry it is or lies
-/// under decides (most path components), `exclude` on a tie (quer3q, #135: Hide keeps working on
-/// an included path). No entry: not skipped. Whole components, so /data/homebrew/A does not cover
-/// /data/homebrew/AB; a trailing `/` on an entry does not matter.
+/// Whether the scan skips `path`: the most specific (most components) `exclude`/`include` entry decides, `exclude` on a tie
+/// (quer3q, #135: Hide keeps working on an included path). Whole components: /data/homebrew/A does not cover /AB.
 pub fn excluded(path: &Path, exclude: &[String], include: &[String]) -> bool {
     let depth = |list: &[String]| list.iter().filter(|e| path.starts_with(e)).map(|e| Path::new(e).components().count()).max();
     match (depth(exclude), depth(include)) {
@@ -596,12 +579,9 @@ fn include_below(path: &Path, include: &[String]) -> bool {
     include.iter().any(|i| Path::new(i).starts_with(path) && Path::new(i) != path)
 }
 
-/// Finds the sources under `roots`: the .pkg files, image files (`crate::image`) and game folders (eboot.bin and
-/// sce_sys/param.json) directly in a root, and those up to `scan_depth` folders below it (see `candidates`).
-/// A source `excluded` by `exclude` and `include` is skipped before it can claim its title id.
-/// Installed games (installed::list) claim first, at rank 0; `installing` (the title whose base
-/// install runs now) is reserved with no source (`claim_installed`). A patch or DLC .pkg goes to
-/// `packages`, never to `games` or `errors`.
+/// Finds the sources under `roots`: .pkg files, images and game folders directly in a root and up to `scan_depth` below
+/// (see `candidates`). `excluded` sources are skipped before claiming a title id. Installed games claim first at rank 0;
+/// `installing` is reserved with no source (`claim_installed`). Patch/DLC .pkg go to `packages`, never `games` or `errors`.
 #[allow(clippy::too_many_arguments)]
 pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
     let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new() };
@@ -616,10 +596,9 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
     let installed = crate::installed::list().into_iter()
         .filter(|g| Some(g.title_id.as_str()) != installing)
         .map(|g| {
-            // An internal debug FPKG install with ampr_installed (per title), or one whose package
-            // carries its own ampr emulator (own_ampr, whatever ampr_installed says): its app.pkg is a
-            // pkg source (ng pkg mode), see installed_pkg. Retail and extended-storage installs stay
-            // native. A header that cannot be read this pass keeps the last build's kind (no rebuild flip-flop).
+            // An internal debug FPKG install with ampr_installed, or whose package carries its own ampr (own_ampr), is a pkg source
+            // (ng pkg mode, see installed_pkg); retail and extended-storage installs stay native.
+            // An unreadable header keeps the last build's kind (no rebuild flip-flop).
             let app_pkg = g.path.join("app.pkg");
             let last_pkg = || crate::cache::stamp_kind(&g.title_id).as_deref() == Some("pkg");
             let debug = g.path.starts_with("/user/app") && crate::installed::debug_of(&app_pkg).unwrap_or_else(last_pkg);
@@ -657,9 +636,10 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
         };
         let mut image = None;
         let (kind, size, param) = if metadata.is_file() && crate::image::is_image(&path) {
-            // Before the image is attached: a half-copied image is not mounted. The title id is
-            // the one of an earlier cache of a folder in its mount point, if any.
-            if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
+            // Before attaching: a half-copied image is not mounted (a Files job writing it counts: with stability_wait 0 the mtime check is off).
+            // The title id is that of an earlier cache of a folder in its mount point, if any.
+            let age = in_flight(std::slice::from_ref(&path), &path, stability_wait);
+            if let Some(age) = age {
                 let mp = crate::image::mount_point(&path);
                 let tid = cached.iter().find(|(s, _)| s.starts_with(&mp)).map(|(_, t)| t.clone());
                 if let Some(t) = &tid {
@@ -679,9 +659,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                     continue;
                 }
             };
-            // A copy that already loses its title id (an installed game, a pkg, an earlier root) is
-            // not attached: a duplicate image stays a file until it can win (claim's rule, with the
-            // packing read from the image).
+            // A copy that already loses its title id is not attached: a duplicate image stays a file until it can win (claim's rule).
             let kind = Kind::Folder(if probe.zstd { Packing::Zstd } else if probe.lz4 { Packing::Lz4 } else { Packing::Plain });
             let (tid, title_name, version) = &param;
             if valid_tid(tid) && seen.get(tid).is_some_and(|&(held, _)| nested || rank(kind) >= held) {
@@ -707,7 +685,8 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
             && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pkg")) {
             // Before the pkg is opened: a half-copied header is not parsed. The title id is
             // the one of an earlier cache of this path, if any.
-            if let Some(age) = still_written(std::slice::from_ref(&path), stability_wait) {
+            let age = in_flight(std::slice::from_ref(&path), &path, stability_wait);
+            if let Some(age) = age {
                 // A path last classified as a patch or DLC reserves no title id (an older build
                 // may have cached it as its base game).
                 let tid = cached.get(&path).cloned().filter(|_| !memo_is_package(&path));
@@ -724,9 +703,8 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                     continue;
                 }
             };
-            // Classified from its headers first (memoized), with or without a cache: a patch .pkg
-            // cached as a game by an older build is a package. ponytail: its old cache and
-            // registration stay; auto-remove fires only when the source is gone.
+            // Classified from headers first (memoized): a patch .pkg cached as a game by an older build is a package.
+            // ponytail: its old cache and registration stay; auto-remove fires only when the source is gone.
             if let Some((kind @ (PkgKind::Patch | PkgKind::Dlc), content_id, title_id, title_name, version)) =
                 pkg_class(&path, metadata.len(), mtime) {
                 result.packages.push(Package {
@@ -744,7 +722,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
             // ponytail: only the folder itself, sce_sys/, its param.json and eboot.bin are checked, so
             // a big file deep inside can still be in flight; a full walk per pass costs too much on USB.
             let probe = [path.clone(), param.parent().unwrap_or(&path).to_path_buf(), param.clone(), path.join("eboot.bin")];
-            let age = still_written(&probe, stability_wait).or_else(|| crate::files::writing(&path).then_some(0));
+            let age = in_flight(&probe, &path, stability_wait);
             if let Some(age) = age {
                 // A param.json mid-copy does not parse: the title id of an earlier cache of this path.
                 let tid = read_capped(&param, 1 << 20).ok()
@@ -850,9 +828,8 @@ pub fn read_param(dir: &Path) -> io::Result<Vec<u8>> {
     read_capped(&ci_path(dir, "sce_sys/param.json"), 1 << 20)
 }
 
-/// `dir/rel` with each part of `rel` matched exactly, else in any ASCII letter case (SMP
-/// resolve_sce_sys_file): a dump copied by a tool that changed the case still reads on UFS.
-/// The exact path costs one stat; only a miss reads the dirs. The exact path when a part is missing.
+/// `dir/rel` with each part matched exactly, else in any ASCII case (SMP resolve_sce_sys_file; a dump copied by a tool
+/// that changed the case still reads on UFS). The exact path costs one stat; only a miss reads the dirs.
 pub fn ci_path(dir: &Path, rel: &str) -> PathBuf {
     let exact = dir.join(rel);
     if exact.exists() {
@@ -901,9 +878,8 @@ pub fn parse_param(json: &[u8]) -> io::Result<(String, String, String)> {
         .unwrap_or(tid);
     Ok((tid.to_owned(), name.to_owned(), v["contentVersion"].as_str().unwrap_or_default().to_owned()))
 }
-/// The `localizedParameters` title for language tag `want`: that tag (any case), else the same
-/// language in another region (es-419 -> es-ES, en-GB -> en-US), as Dump Forge's gameTitle; blank
-/// names do not count.
+/// The `localizedParameters` title for tag `want`: that tag (any case), else same language other region
+/// (es-419 -> es-ES, en-GB -> en-US), as Dump Forge's gameTitle; blank names do not count.
 fn local_title<'a>(lp: &'a serde_json::Value, want: &str) -> Option<&'a str> {
     let langs = lp.as_object()?;
     let base = |t: &str| t.split('-').next().unwrap_or("").to_ascii_lowercase();

@@ -1,4 +1,4 @@
-//! Thin wrappers over the PS5 kernel: nmount/unmount, notifications, and the log.
+//! Thin wrappers over the PS5 kernel: mounts, toasts, app launch, and the log.
 
 use std::ffi::CString;
 use std::io::{self, Write};
@@ -15,8 +15,7 @@ macro_rules! log {
 
 /// kraken.log starts over once it passes this size (no kept copy).
 const LOG_MAX: u64 = 1 << 20;
-/// Settings `log`: false = no kraken.log writes (stdout still gets every line). Set by main on each
-/// config load; true until the first one, so start-up problems are logged.
+/// Settings `log` (false: stdout only). True until the first config load, so start-up is logged.
 pub static LOG_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Milliseconds since boot (CLOCK_MONOTONIC).
@@ -26,8 +25,7 @@ pub fn uptime_ms() -> u64 {
     ts.tv_sec as u64 * 1000 + ts.tv_nsec as u64 / 1_000_000
 }
 
-/// The start of every log line: the UTC time and the milliseconds since boot,
-/// `2026-11-19 20:51:03Z [10643021] `.
+/// `2026-11-19 20:51:03Z [<ms since boot>] `.
 fn stamp() -> String {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
     format!("{} [{}] ", utc(now), uptime_ms())
@@ -45,7 +43,7 @@ pub fn utc(secs: libc::time_t) -> String {
 
 pub fn log_line(line: &str) {
     let line = stamp() + line;
-    // Serialized, so two threads never rotate at once. A poisoned lock still logs.
+    // Serialized, so two threads never rotate at once.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let open = || std::fs::OpenOptions::new().create(true).append(true).open(LOG_PATH);
@@ -58,8 +56,7 @@ pub fn log_line(line: &str) {
         let _ = writeln!(f, "{line}");
     }
     drop(guard);
-    // stdout is elfldr's socket; once the sender hangs up a write fails. println! would panic
-    // (panic=abort ends the payload), so the error is ignored.
+    // stdout is elfldr's socket: once it hangs up, println! would panic (panic=abort ends the payload).
     let _ = writeln!(io::stdout().lock(), "{line}");
 }
 
@@ -67,16 +64,14 @@ fn cstr(s: &str) -> io::Result<CString> {
     CString::new(s).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "NUL in string"))
 }
 
-/// nmount(2) with name/value option pairs. Each string is passed NUL-terminated; an empty value
-/// is still passed as "\0" (a flag option such as "rw").
+/// nmount(2) with name/value pairs; an empty value is passed as "\0" (a flag such as "rw").
 pub fn nmount(opts: &[(&str, &str)], flags: i32) -> io::Result<()> {
     let opts: Vec<(&str, Option<&str>)> = opts.iter().map(|&(k, v)| (k, Some(v))).collect();
     nmount_opt(&opts, flags)
 }
 
-/// nmount(2) like SMP's IOVEC_ENTRY: a None value is passed as (NULL, 0), the form SMP uses for
-/// flag options such as "notime" and "fnodup". SMP's `errmsg` buffer: the kernel's reason, when it
-/// gives one, is added to the error text (the error kind stays; the raw errno is then only in the text).
+/// nmount(2) like SMP's IOVEC_ENTRY: a None value is passed as (NULL, 0) ("notime", "fnodup"). The
+/// kernel's `errmsg`, when given, is added to the error text (the raw errno is then only in the text).
 pub fn nmount_opt(opts: &[(&str, Option<&str>)], flags: i32) -> io::Result<()> {
     let mut strings = Vec::with_capacity(opts.len() * 2 + 1);
     for (k, v) in opts {
@@ -130,24 +125,23 @@ extern "C" {
     ) -> i32;
 }
 
-/// The toast's icon (the tile's), where the notification overlay reads it (SMP and dump-forge
-/// keep theirs under /user/data too).
+/// The toast's icon (the tile's), where the notification overlay can read it.
 const TOAST_ICON: &str = "/user/data/krakenmount/notify-icon.png";
-const ICON: &[u8] = include_bytes!("../ps5/icon0.png");
 
 extern "C" {
-    /// libSceNotification: a notification from its JSON payload.
     fn sceNotificationSend(user_id: i32, logged_in: bool, payload: *const std::ffi::c_char) -> i32;
 }
 
-/// Writes ICON to TOAST_ICON unless it is there already; false if it can't.
+/// Writes the bundled icon to TOAST_ICON unless it is there already; false if it can't.
 fn toast_icon() -> bool {
-    if std::fs::read(TOAST_ICON).is_ok_and(|b| b == ICON) {
+    // No bundle: an icon written earlier still serves.
+    let Some(icon) = crate::bundled("icon0.png") else { return std::path::Path::new(TOAST_ICON).is_file() };
+    if std::fs::read(TOAST_ICON).is_ok_and(|b| b == *icon) {
         return true;
     }
     let tmp = format!("{TOAST_ICON}.{}.tmp", std::process::id());
     let ok = std::fs::create_dir_all("/user/data/krakenmount").is_ok()
-        && std::fs::write(&tmp, ICON).is_ok()
+        && std::fs::write(&tmp, &icon).is_ok()
         && std::fs::rename(&tmp, TOAST_ICON).is_ok();
     if !ok {
         let _ = std::fs::remove_file(&tmp);
@@ -170,8 +164,7 @@ fn utc_time(secs: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}.000Z")
 }
 
-/// The ShadowMountPlus toast shape (its TOASTS.md, via dump-forge notice.rs):
-/// InteractiveToastTemplateB with Kraken Mount's icon, no action.
+/// SMP's toast shape (its TOASTS.md): InteractiveToastTemplateB with our icon, no action.
 fn toast_json(msg: &str, now: u64) -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static SEQ: AtomicU32 = AtomicU32::new(0);
@@ -206,8 +199,7 @@ fn toast_json(msg: &str, now: u64) -> String {
     .to_string()
 }
 
-/// A system toast with `msg` (sceNotificationSend to every logged-in user, 0xFE); when the
-/// console refuses it, the old notify_request (cut at 3,074 bytes). Also logged.
+/// A system toast (sceNotificationSend to every user, else the old notify_request). Also logged.
 pub fn notify(msg: &str) {
     log_line(msg);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -233,8 +225,7 @@ pub fn kstuff_loaded() -> bool {
     !carry && rax == 0
 }
 
-/// The KEKCALL_CHECK probe's raw answer: (rax, carry flag). Logged when it does not answer: some
-/// kstuff builds run games without answering it (cause unknown), so nothing waits on it.
+/// The KEKCALL_CHECK probe's raw answer: (rax, carry). Some kstuff builds never answer it.
 pub fn kstuff_probe() -> (u64, bool) {
     let (result, err): (u64, u8);
     // SAFETY: the same register contract as SMP's probe; it reads and writes no memory of ours.
@@ -281,8 +272,7 @@ extern "C" {
     fn kernel_dynlib_resolve(pid: libc::pid_t, handle: u32, nid: *const std::ffi::c_char) -> isize;
 }
 
-/// The launch was taken: submitted, or 0x80940005, which LncUtil returns for titles it then
-/// starts anyway (CheatRunner cr_launch.c).
+/// Submitted, or 0x80940005, which LncUtil returns for titles it starts anyway (CheatRunner cr_launch.c).
 pub fn launch_taken(rc: i32) -> bool {
     rc >= 0 || rc as u32 == 0x8094_0005
 }
@@ -313,10 +303,8 @@ fn lnc_launch() -> Option<LncLaunch> {
     })
 }
 
-/// Closes the running game as the console's "Close game" does: sceLncUtilKillApp on its app id
-/// (sceKernelGetAppInfo of the game's pid, launch::game_app), then SIGKILL of the pid when LncUtil
-/// refuses. Ok once taken; the launch watcher sees the exit. (sceSystemServiceGetAppIdOfBigApp does not
-/// resolve by NID on the test console's firmware.)
+/// Closes the running game: sceLncUtilKillApp on its app id, SIGKILL when refused; the watcher sees
+/// the exit. (sceSystemServiceGetAppIdOfBigApp does not resolve by NID on the test firmware.)
 pub fn close_app(title_id: &str) -> Result<(), String> {
     let (pid, app) = crate::launch::game_app(title_id).ok_or("the game's process is not found")?;
     lnc_launch();
@@ -337,9 +325,7 @@ pub fn close_app(title_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts an installed title for the foreground user, as the home screen does. LncUtil first,
-/// then SystemService (CheatRunner's order: SystemService often refuses non-store titles).
-/// Ok once a launch is taken; the launch watcher sees the game start.
+/// Starts a title for the foreground user: LncUtil, then SystemService (it often refuses non-store titles).
 pub fn launch_app(title_id: &str) -> Result<(), String> {
     let tid = CString::new(title_id).map_err(|_| "bad title id".to_string())?;
     let lnc = lnc_launch();

@@ -1,10 +1,7 @@
-//! Game images (DESIGN.md "Images"): a port of SMP sm_image.c / sm_mount_device.c, LVD backend
-//! only. `.exfat` (exfatfs), `.ffpkg` (UFS), `.ffpfs` (PFS) and `.ffpfsc` (a PFS container holding
-//! one more image, usually `pfs_image.dat`). The image is attached through /dev/lvdctl as
-//! /dev/lvdN and mounted read-only on /mnt/krakenmount/<name>; the game inside is then an ordinary
-//! folder source. /data/krakenmount/images/<mount name> records `<unit>\n<image path>` so a later
-//! copy of the payload (no reboot) finds, reuses or releases its mounts. The scan reads each image
-//! first (`probe`, ps5-dump-forge's readers): an image without a game is never attached.
+//! Game images (DESIGN.md "Images"): port of SMP sm_image.c / sm_mount_device.c, LVD backend only.
+//! `.exfat`, `.ffpkg` (UFS), `.ffpfs` (PFS), `.ffpfsc` (PFS container holding one more image). Attached via /dev/lvdctl,
+//! mounted read-only on /mnt/krakenmount/<name>; /data/krakenmount/images/<name> records `<unit>\n<image path>` so a later
+//! payload copy can reuse or release it. The scan `probe`s first: an image without a game is never attached.
 mod probe;
 
 pub use probe::Probe;
@@ -174,7 +171,8 @@ fn mounted_at(mp: &Path) -> io::Result<Option<(String, String)>> {
         let e = Error::last_os_error();
         return if e.kind() == ErrorKind::NotFound { Ok(None) } else { Err(e) };
     }
-    let s = |b: &[libc::c_char]| unsafe { std::ffi::CStr::from_ptr(b.as_ptr()) }.to_string_lossy().into_owned();
+    // Bounded reads: a name that fills its field has no NUL.
+    let s = crate::launch::c_field;
     if s(&st.f_mntonname) != mp.to_string_lossy() {
         return Ok(None);
     }
@@ -207,12 +205,8 @@ pub fn dir_of(image: &Path, p: &Probe) -> PathBuf {
 
 type Key = (PathBuf, u64, i64);
 
-/// Images whose mount failed, per (path, size, mtime): not attached again every scan pass (a
-/// `.ffpfsc` whose inner image does not mount had its container attached and released each pass).
-/// A changed file tries again at once, the same file after RETRY_FAILED (a busy LVD unit, a drive
-/// replugged mid-attach).
-/// ponytail: an entry goes only when its path is tried again, so a deleted image's stays (a few
-/// bytes each); a transient attach error also waits RETRY_FAILED unless the file changes.
+/// Failed mounts per (path, size, mtime): retried when the file changes or after RETRY_FAILED, not every pass.
+/// ponytail: an entry goes only when its path is tried again, so a deleted image's stays.
 static FAILED: OnceLock<Mutex<HashMap<Key, (Instant, ErrorKind, String)>>> = OnceLock::new();
 const RETRY_FAILED: Duration = Duration::from_secs(10 * 60);
 
@@ -243,9 +237,8 @@ pub fn ensure(image: &Path, p: &Probe) -> io::Result<PathBuf> {
     r
 }
 
-/// Mounts `image` (read by `probe` as `p`) when it is not mounted yet and returns its game folder.
-/// An existing mount of this image (this run or an earlier copy of the payload) is reused; a dead
-/// one (its drive was unplugged) is released first. A `.ffpfsc` mounts its inner image too.
+/// Mounts `image` (read by `probe` as `p`) unless mounted and returns its game folder. An existing mount is reused;
+/// a dead one (drive unplugged) is released first. A `.ffpfsc` mounts its inner image too.
 fn ensure_mounted(image: &Path, p: &Probe) -> io::Result<PathBuf> {
     let fs = fs_of(image).ok_or_else(|| Error::new(ErrorKind::InvalidInput, "not an image"))?;
     let mp = mount_as(image, fs)?;
@@ -401,15 +394,13 @@ fn node_id(unit: i32) -> Option<NodeId> {
     fs::metadata(format!("/dev/lvd{unit}")).ok().map(|m| (m.dev(), m.ino(), m.rdev()))
 }
 
-/// Units whose detach failed: (unit, image, node identity read while it was ours, tries). Retried
-/// by release_unused each pass, MAX_DETACH_TRIES at most; a new mount of that image waits (SMP's
-/// ATTACHED_DEVICE_DETACH_REQUESTED). In memory only: a payload restart forgets them (leaked).
+/// Units whose detach failed: (unit, image, node identity while ours, tries). Retried by release_unused up to
+/// MAX_DETACH_TRIES; a new mount of that image waits (SMP ATTACHED_DEVICE_DETACH_REQUESTED). In memory only.
 static PENDING: Mutex<Vec<(i32, PathBuf, NodeId, u32)>> = Mutex::new(Vec::new());
 const MAX_DETACH_TRIES: u32 = 30;
 
 /// One detach of `unit` whose node was `node` while ours (SMP detach_target_is_released_or_reused).
-/// Ok: detached, or no longer ours (node gone or replaced, or a mount uses it: another image's or
-/// the system's), so nothing to detach. Err: try again later; an unreadable mount table is one.
+/// Ok: detached or no longer ours; Err: retry later (an unreadable mount table is one).
 fn detach_checked(unit: i32, node: NodeId) -> io::Result<()> {
     if node_id(unit) != Some(node) {
         return Ok(());
@@ -576,13 +567,9 @@ fn mount(image: &Path, fs: Fs, size: u64, mp: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Unmounts `mp` (never MNT_FORCE: EBUSY = a title, a running game or an inner image still uses
-/// it; what holds it is logged), detaches its LVD unit and forgets it. The unit is the live mount's
-/// /dev/lvdN, or for a dead mount the recorded one when the mount table still lists `mp` from it
-/// (attached this boot, ours). Nothing mounted at `mp`: the record may be from before a reboot, its
-/// unit now another image's or the system's: not detached. A failed detach is retried by later passes
-/// (`retry_pending`). ponytail: a unit whose mount went without its detach (the payload killed in
-/// between, an unmount from elsewhere) stays attached until reboot: its number alone cannot tell.
+/// Unmounts `mp` (never MNT_FORCE: EBUSY = in use, holders logged), detaches its LVD unit, forgets it. The unit is the live
+/// mount's, or for a dead mount the recorded one if the mount table still lists `mp` from it. Nothing mounted: not detached
+/// (the record may predate a reboot). ponytail: a unit whose mount went without its detach stays attached until reboot.
 pub fn release(mp: &Path) -> io::Result<()> {
     let fspath = mp.to_string_lossy();
     let unit = match mounted_at(mp) {
@@ -635,9 +622,8 @@ pub fn mounts() -> Vec<(PathBuf, PathBuf)> {
     }).collect()
 }
 
-/// Releases `mp` with everything on top of it: the images inside it (a `.ffpfsc`'s inner image),
-/// then the titles (/system_ex/app/<TID>) mounted from it, then `mp` itself. `table` is the mount
-/// table (web::mount_table); an empty one unmounts no title.
+/// Releases `mp` with everything on it: inner images, then titles mounted from it, then `mp`.
+/// `table` is web::mount_table; an empty one unmounts no title.
 pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()> {
     for (child, image) in mounts() {
         if child != mp && image.starts_with(mp) {
@@ -658,11 +644,8 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
     release(mp)
 }
 
-/// After a scan: retries the pending detaches, then releases every image mount not in `keep` (its
-/// image is gone, moved, or no longer a source), with what is on top of it. A failure (busy) is
-/// logged and retried next pass. A mount
-/// under a `running` title's /system_ex/app stack (or holding such an inner image) is left alone:
-/// a running homebrew's title is never touched.
+/// After a scan: retries pending detaches, then releases every image mount not in `keep`, with what is on it.
+/// A failure (busy) is retried next pass; a mount under a `running` title's stack is left alone.
 pub fn release_unused(keep: &HashSet<PathBuf>, running: &[String]) {
     retry_pending();
     let all = mounts();
@@ -722,9 +705,8 @@ fn sandbox_titles(table: &[(String, String, u64)]) -> Vec<String> {
     }).collect()
 }
 
-/// release_tree of `mp` from the scan (ensure), with the real mount table so the title stacks on it go
-/// first (an empty table leaves them and the unmount fails). The scan has no `running` set (it goes
-/// on for a running homebrew): a title with a live sandbox keeps the mount (WouldBlock).
+/// release_tree of `mp` from the scan, with the real mount table so title stacks go first (empty table: unmount fails).
+/// The scan has no `running` set: a title with a live sandbox keeps the mount (WouldBlock).
 fn release_now(mp: &Path) -> io::Result<()> {
     let table = crate::web::mount_table()?;
     if held(&table, &mounts(), mp, &sandbox_titles(&table)) {

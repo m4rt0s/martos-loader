@@ -268,9 +268,8 @@ impl Image {
         Ok(())
     }
 
-    /// Append the `.pkg` byte runs behind mount bytes `off..off + len` to `out`, in order,
-    /// merging a run into the previous one (also one already in `out`) when they touch.
-    /// `Unsupported` when a block in the range is compressed or sparse (no plaintext bytes).
+    /// Append the `.pkg` byte runs behind mount bytes `off..off + len` to `out`, in order, merging touching runs.
+    /// `Unsupported` when a block in the range is compressed or sparse.
     pub fn extents(&self, off: u64, len: u64, out: &mut Vec<Extent>) -> Result<(), Error> {
         self.check_range(off, len)?;
         if let Some(b) = self.kraken.range(off, len).iter().find(|b| !b.raw()) {

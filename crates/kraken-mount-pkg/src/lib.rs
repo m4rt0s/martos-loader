@@ -1,13 +1,9 @@
-//! Read a ps5-dump-forge debug FPKG (`.pkg`) in place: plaintext (`PPRPLAIN-NOAUTH!`), Kraken
-//! layout at any level (`stored` or Kraken-compressed blocks, sparse holes read as zeros, no
-//! byte shuffles), no LIH patch. Every file maps to a list of Kraken blocks (a hole as zero
-//! blocks); files whose blocks are all raw also map to plaintext byte runs of the `.pkg`.
+//! Read a ps5-dump-forge debug FPKG (`.pkg`) in place: plaintext (`PPRPLAIN-NOAUTH!`), Kraken layout at any level (stored or
+//! Kraken-compressed blocks, sparse holes as zeros, no byte shuffles), no LIH patch. Every file maps to Kraken blocks; files with
+//! all-raw blocks also map to plaintext byte runs.
 //!
-//! Ported from ps5-dump-forge (`crates/ps5-dump-forge-fpkg` and its vendored fpkg crate),
-//! GPL-3.0-or-later. See ps5-dump-forge's fpkg reader for the format.
-//!
-//! Layers: FIH header + CNT table (`pkg.rs`), outer PFS superblock, dinodes and block maps
-//! (`outer.rs`), the Kraken layout descriptor (`kraken.rs`).
+//! Ported from ps5-dump-forge (`ps5-dump-forge-fpkg` and its vendored fpkg crate), GPL-3.0-or-later.
+//! Layers: FIH header + CNT table (`pkg.rs`), outer PFS (`outer.rs`), Kraken layout descriptor (`kraken.rs`).
 
 #![no_std]
 
@@ -37,9 +33,8 @@ pub enum Error {
     Io(i32),
     /// Not a PS5 package at all (no FIH magic, too short, a PS4 package).
     NotPs5(String),
-    /// A PS5 package (or a request on one file) this crate does not serve: retail, LIH patch,
-    /// encrypted, byte-shuffled; extents of a compressed or sparse file; blocks of an unaligned
-    /// file. (Sparse extents themselves are served: as zeros, and as zero blocks by `blocks`.)
+    /// A PS5 package (or request) this crate does not serve: retail, LIH patch, encrypted, byte-shuffled; extents of a compressed or
+    /// sparse file; blocks of an unaligned file. (Sparse extents are served as zeros.)
     Unsupported(String),
     /// The package contradicts itself or is truncated.
     Corrupt(String),
@@ -99,10 +94,8 @@ struct Node {
     held: u32,
 }
 
-/// Container entries that stand in for a `sce_sys` file the inner image lacks (`FP/lib.rs:94-104`).
-/// dump-forge's `container_paths` (`cnt_write.rs` PRESENTATION and PROTECTED): the image's own
-/// copy wins. Protected ones (`flags1` bit 31) are decrypted with the debug passcode and held in
-/// memory; one that does not decrypt is left out (the image may still have the file).
+/// Container entries standing in for a `sce_sys` file the inner image lacks (`FP/lib.rs:94-104`; dump-forge `container_paths`).
+/// The image's copy wins. Protected ones (`flags1` bit 31) are decrypted with the debug passcode; one that does not decrypt is left out.
 const CNT_FALLBACKS: [(u32, &str); 16] = [
     (0x1200, "sce_sys/icon0.png"),
     (0x1280, "sce_sys/icon0.dds"),
@@ -287,12 +280,9 @@ pub struct Extent {
     pub len: u64,
 }
 
-/// One Kraken block of a file: `raw_len` logical bytes, stored as `stored_len` contiguous bytes
-/// at `pkg_off` in the `.pkg`. A raw block's stored bytes are its logical bytes
-/// (`stored_len == raw_len`); a compressed one needs `kraken::decode_block`. A sparse block (a
-/// hole) is `raw_len` zeros with nothing stored: `stored_len` 0, `pkg_off` 0, not compressed
-/// (`Block::zero`). Only a file's last block can extend past its end; the bytes beyond the
-/// file's size belong to no file.
+/// One Kraken block of a file: `raw_len` logical bytes stored as `stored_len` contiguous bytes at `pkg_off`. Raw: `stored_len == raw_len`;
+/// compressed: needs `kraken::decode_block`. Sparse (`Block::zero`): `raw_len` zeros, `stored_len` 0, `pkg_off` 0.
+/// Only a file's last block can extend past its end; those bytes belong to no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
     pub raw_len: u32,
@@ -352,9 +342,8 @@ impl Pkg {
         }
     }
 
-    /// The Kraken blocks of `e`, consecutive, covering file bytes `[0, size)` in order (empty
-    /// for a directory or an empty file). `Unsupported` when its data does not start on a block
-    /// boundary or a block's stored bytes are not one contiguous `.pkg` range.
+    /// The Kraken blocks of `e`, consecutive, covering `[0, size)` (empty for a directory or empty file). `Unsupported` when the data
+    /// starts off a block boundary or a block's stored bytes are not one contiguous `.pkg` range.
     pub fn blocks(&self, e: &Entry) -> Result<&[Block], Error> {
         match self.file(e) {
             None => Ok(&[]),

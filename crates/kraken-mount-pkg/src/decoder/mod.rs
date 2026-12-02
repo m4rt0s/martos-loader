@@ -1,15 +1,11 @@
-//! Decoder for the Kraken blocks of a PS5 package's inner image (`pfs_image.dat`), `no_std` and
-//! allocation-free: every buffer comes from a caller-provided [`Scratch`].
+//! Decoder for the Kraken blocks of a PS5 package's inner image (`pfs_image.dat`), `no_std` and allocation-free: buffers come from a
+//! caller-provided [`Scratch`].
 //!
-//! Port of the Kraken decoder vendored in ps5-dump-forge (GPL-3.0-or-later): `kraken.rs` (BitReader,
-//! get_array, put_literals, copy_match, decode_half, decode_entropy_half, decode_parts),
-//! `kraken/huff.rs` (get_gamma, LsbReader, decode) and `kraken_image.rs::decode_described`.
-//! Differences: raw arrays are borrowed from `src` instead of copied, and the offsets and
-//! length escapes are read from their bit streams as the commands need them instead of into
-//! vectors first. Both accept and refuse exactly the streams the original does.
+//! Port of the Kraken decoder vendored in ps5-dump-forge (GPL-3.0-or-later): `kraken.rs`, `kraken/huff.rs` and
+//! `kraken_image.rs::decode_described`. Differences: raw arrays are borrowed from `src`, and offsets and length escapes are read from
+//! their bit streams on demand. Both accept and refuse exactly the streams the original does.
 //!
-//! A block is at most 256 KiB, read as two halves of at most 128 KiB, each raw bytes, a bare
-//! entropy array, or an LZ chunk body. See the original's module docs for the format.
+//! A block is at most 256 KiB, read as two halves of at most 128 KiB, each raw bytes, a bare entropy array, or an LZ chunk body.
 
 #[macro_use]
 mod timing;
@@ -58,10 +54,8 @@ impl Desc {
     }
 }
 
-/// Working memory for [`decode_block`]: 228 KiB (`Scratch::SIZE` = 233472 bytes), reused for
-/// both halves. All-zero is a valid value, so it can live in `.bss`
-/// (`static mut S: Scratch = Scratch::new();`) or on the heap ([`Scratch::new_boxed`]).
-/// Keep it off a small stack.
+/// Working memory for [`decode_block`]: 228 KiB (`Scratch::SIZE` = 233472 bytes), reused for both halves. All-zero is valid, so it can
+/// live in `.bss` or on the heap ([`Scratch::new_boxed`]). Keep it off a small stack.
 #[repr(C)]
 pub struct Scratch {
     /// Literals, then commands (a valid half has `literals + 2 * commands <= half`).
@@ -102,11 +96,8 @@ impl Default for Scratch {
     }
 }
 
-/// Decode one unshuffled block stored as `src` (its `stored_len` bytes) into `dst`, whose
-/// length is the block's logical length (1..=256 KiB). Returns `dst.len()`.
-///
-/// As `decode_described` with shuffle 0: an empty `src` with a zero `desc` is a sparse block
-/// (zeros). A byte shuffle is not handled here; the caller refuses or undoes it.
+/// Decode one unshuffled block stored as `src` into `dst`, whose length is the block's logical length (1..=256 KiB). Returns `dst.len()`.
+/// As `decode_described` with shuffle 0: an empty `src` with a zero `desc` is a sparse block. A byte shuffle is refused or undone by the caller.
 pub fn decode_block(src: &[u8], desc: Desc, dst: &mut [u8], scratch: &mut Scratch) -> Result<usize, Error> {
     let len = dst.len();
     if len == 0 || len > BLOCK {

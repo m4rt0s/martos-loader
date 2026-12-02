@@ -1,6 +1,5 @@
-//! Installs packages through the console installer (Install tab). See DESIGN.md "Install".
-//! The native layer is `ps5/installer.c`: every sceAppInstUtil call there takes one lock, which
-//! `register.rs` shares through `AppInst`.
+//! Installs packages through the console installer (Install tab; DESIGN.md "Install").
+//! Native layer: `ps5/installer.c`, one lock for every sceAppInstUtil call, shared via `AppInst`.
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, CStr, CString};
@@ -30,13 +29,11 @@ extern "C" {
 /// SCE kernel EINVAL: a string with a NUL never reaches the installer.
 const BAD_ARG: u32 = 0x8002_0016;
 
-/// Holds the AppInstUtil lock (installer.c `km_appinst_begin/end`) while alive: register.rs's
-/// sceAppInstUtil calls run under it, so they never overlap an install's. Not reentrant: never
-/// call a `km_*` wrapper below while holding one.
+/// Holds the AppInstUtil lock (installer.c) while alive. Not reentrant: no `km_*` wrapper below
+/// may be called while holding one.
 pub struct AppInst(());
 
-/// Threads in or waiting for a long sceAppInstUtil call: an AppInst holder (register's
-/// InstallAll, about 20 s) or `submit`. `appinst_busy` reads it.
+/// Threads in or waiting for a long sceAppInstUtil call (an AppInst holder or `submit`).
 static LONG: AtomicUsize = AtomicUsize::new(0);
 
 impl AppInst {
@@ -54,9 +51,8 @@ impl Drop for AppInst {
     }
 }
 
-/// Whether a long sceAppInstUtil call runs or waits: a web handler skips its native call then
-/// instead of waiting on the lock. ponytail: a check, not a try-lock (installer.c has none); a
-/// long call that starts right after it still blocks that one request.
+/// Whether a long sceAppInstUtil call runs or waits (a web handler then skips its native call).
+/// ponytail: a check, not a try-lock; a call starting right after it still blocks that request.
 pub fn appinst_busy() -> bool {
     LONG.load(Ordering::SeqCst) > 0
 }
@@ -69,9 +65,8 @@ pub struct Native {
     pub error: i32,
 }
 
-/// Hands `url` to sceAppInstUtilInstallByPackage (installer.c `km_pkg_install`). Ok: the content
-/// id and task type (0 base, 1 addcont, 2 patch) Sony reported; Err: its error code. The native
-/// return codes and any credential problem are logged with the URL either way.
+/// Hands `url` to sceAppInstUtilInstallByPackage. Ok: content id and task type (0 base, 1 addcont,
+/// 2 patch); Err: Sony's error code. Native codes are logged either way.
 pub fn submit(url: &str, name: &str) -> Result<(String, u8), u32> {
     let (Ok(c_url), Ok(c_name)) = (CString::new(url), CString::new(name)) else {
         log!("install {name}: NUL in the URL or name ({url})");
@@ -93,7 +88,7 @@ pub fn submit(url: &str, name: &str) -> Result<(String, u8), u32> {
         return Err(code);
     }
     let cid = unsafe { CStr::from_ptr(cid.as_ptr()) }.to_string_lossy().into_owned();
-    // ponytail: an out-of-range type (never seen: Sony fills 0..2) reads as 255, "not a base".
+    // ponytail: an out-of-range type reads as 255.
     Ok((cid, u8::try_from(task).unwrap_or(u8::MAX)))
 }
 
@@ -113,8 +108,7 @@ pub fn status(content_id: &str, patch: bool) -> Result<Native, i32> {
     Ok(Native { status, downloaded, total, error })
 }
 
-/// sceAppInstUtilGetAddcontInstalledStatus: Ok(true) when the DLC's state is 4 (installed);
-/// Err: the native rc (0x80E90004 = not found, until the install is promoted).
+/// Ok(true) when the DLC's state is 4 (installed); Err: the native rc (NOT_FOUND until promoted).
 pub fn addcont_installed(content_id: &str) -> Result<bool, i32> {
     let cid = CString::new(content_id).map_err(|_| BAD_ARG as i32)?;
     let mut state = 0 as c_int;
@@ -122,8 +116,7 @@ pub fn addcont_installed(content_id: &str) -> Result<bool, i32> {
     if rc != 0 { Err(rc) } else { Ok(state == 4) }
 }
 
-/// sceAppInstUtilCancelInstall: the native rc. It addresses the base application, so only for a
-/// fresh base install (SMP), never a patch, a DLC or an update of an installed game.
+/// sceAppInstUtilCancelInstall rc. It addresses the base application: fresh base installs only.
 pub fn cancel_native(content_id: &str) -> i32 {
     match CString::new(content_id) {
         Ok(cid) => unsafe { km_pkg_cancel(cid.as_ptr()) },
@@ -137,8 +130,7 @@ pub fn cancel_native(content_id: &str) -> i32 {
 const URL_MAX: usize = 127;
 /// No request and no byte served for this long fails the install (SMP).
 const IDLE: Duration = Duration::from_secs(900);
-/// A task not visible yet (status "none", DLC record missing) is waited for this long (SMP
-/// `SM_API_PKG_START_TIMEOUT_US`).
+/// How long a task not visible yet is waited for (SMP `SM_API_PKG_START_TIMEOUT_US`).
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(500);
 /// sceAppInstUtilGetAddcontInstalledStatus: no installed-content record (yet).
@@ -151,7 +143,7 @@ const HEAD_MAX: usize = 8 << 10;
 const CONN_IDLE: Duration = Duration::from_secs(60);
 /// The served file's stamp is checked again once this has passed.
 const RECHECK: Duration = Duration::from_secs(5);
-/// Fixed and in the past (ps5upload found a fresh one refused on some firmware; dump-forge).
+/// Fixed and in the past: a fresh one was refused on some firmware (ps5upload).
 const LAST_MODIFIED: &str = "Wed, 01 Jan 2025 00:00:00 GMT";
 
 /// What can be installed: a library FPKG game, or a patch/DLC package of a scan root.
@@ -190,9 +182,10 @@ struct Jobs {
     queue: VecDeque<Entry>,
     /// The last result per id: "done", "cancelled" or the error text.
     results: Vec<(String, String)>,
+    /// A job thread runs: set by `enqueue`, cleared by the thread when it finds the queue empty (both under the lock).
+    worker: bool,
 }
 
-/// Records `result` for the current entry and clears it.
 fn finish(j: &mut Jobs, result: String) {
     if let Some(cur) = j.current.take() {
         j.results.retain(|(id, _)| *id != cur.job.id);
@@ -200,7 +193,6 @@ fn finish(j: &mut Jobs, result: String) {
     }
 }
 
-/// Makes the next queued entry current when none is.
 fn pick_next(j: &mut Jobs) -> Option<&Entry> {
     if j.current.is_none() {
         j.current = j.queue.pop_front();
@@ -208,7 +200,7 @@ fn pick_next(j: &mut Jobs) -> Option<&Entry> {
     j.current.as_ref()
 }
 
-/// What a `Range` header asks of `total` bytes (dump-forge `parse_range`).
+/// A `Range` header against `total` bytes (dump-forge `parse_range`).
 #[derive(Debug, PartialEq)]
 enum Range {
     /// No usable range (none, malformed, several): the whole file.
@@ -245,8 +237,7 @@ fn parse_range(value: &str, total: u64) -> Range {
     Range::Part(start, end.min(total - 1))
 }
 
-/// `http://127.0.0.1:8097/pkg/<token>/<name>`, the name percent-encoded as SMP does (alnum `.`
-/// `-` `_` kept); None when longer than the installer takes.
+/// `http://127.0.0.1:8097/pkg/<token>/<name>`, name percent-encoded as SMP does; None when over URL_MAX.
 fn url_for(token: &str, file_name: &str) -> Option<String> {
     let mut name = String::new();
     for b in file_name.bytes() {
@@ -314,10 +305,9 @@ fn terminal(status: &str) -> bool {
     status == "playable" || status == "completed"
 }
 
-/// SMP's success rules for one status poll. `task`: Sony's task type (0 base, 1 addcont, 2
-/// patch); `fresh`: a base game not installed before; `addcont`: the DLC's installed record
-/// (task 1 only); `served_all`: every byte of the .pkg was served; `patch_seen`: for a patch
-/// task retired to "none", the base reads playable and a new installed patch/app file showed up.
+/// SMP's success rules for one status poll. `fresh`: a base not installed before; `addcont`: the
+/// DLC's installed record; `served_all`: every byte was served; `patch_seen`: a patch task retired
+/// to "none", base playable and a new patch/app file showed up.
 fn done(task: u8, fresh: bool, st: &Native, addcont: bool, served_all: bool, patch_seen: bool,
     t: &mut Track) -> Verdict {
     if st.error != 0 || st.status == "error" {
@@ -394,8 +384,7 @@ fn native_error(code: u32, status: &str) -> String {
     }
 }
 
-/// Whether `id` of `kind` may be queued: 409 when queued or running, 400 for a patch whose game
-/// is not installed.
+/// 409 when `id` is queued or running, 400 for a patch whose game is not installed.
 fn admit(j: &Jobs, id: &str, kind: &str, game_installed: bool) -> Result<(), (u16, String)> {
     if j.current.iter().chain(j.queue.iter()).any(|e| e.job.id == id) {
         return Err((409, "already queued".into()));
@@ -408,7 +397,6 @@ fn admit(j: &Jobs, id: &str, kind: &str, game_installed: bool) -> Result<(), (u1
 
 static JOBS: OnceLock<(Mutex<Jobs>, Condvar)> = OnceLock::new();
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
-static STARTED: std::sync::Once = std::sync::Once::new();
 /// Set by `cancel`, cleared when the next job starts.
 static CANCEL: AtomicBool = AtomicBool::new(false);
 /// The title id of the running base install (`busy_tid`).
@@ -421,12 +409,12 @@ fn jobs() -> (MutexGuard<'static, Jobs>, &'static Condvar) {
     (m.lock().unwrap_or_else(|e| e.into_inner()), cv)
 }
 
-/// Gives the job thread the shared state (main, once at start-up); nothing starts here.
+/// Gives the job thread the shared state (once, at start-up).
 pub fn init(state: Arc<State>) {
     let _ = STATE.set(state);
 }
 
-/// Queues `item`; the job thread starts at the first call.
+/// Queues `item`; starts the job thread when none runs (it exits once the queue is empty).
 pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
     let (src, kind) = match item {
         // An install run through ng: its source is the console's own app.pkg (installing it over itself).
@@ -451,6 +439,9 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
     let Some(state) = STATE.get().cloned() else { return Err((503, "not ready".into())) };
     let id = src.path.to_string_lossy().into_owned();
     let (mut j, cv) = jobs();
+    if EJECTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|d| id.starts_with(d.as_str())) {
+        return Err((409, "the drive is being ejected".into()));
+    }
     admit(&j, &id, kind, crate::installed::is_installed(&src.title_id))?;
     let job = Job { id: id.clone(), title_id: src.title_id.clone(), name: src.title_name.clone(), kind,
         done_bytes: 0, total_bytes: src.size, phase: "wait", error: None };
@@ -458,10 +449,14 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
     j.results.retain(|(r, _)| *r != id);
     j.queue.push_back(Entry { job, src });
     cv.notify_all();
-    drop(j);
-    STARTED.call_once(|| {
-        std::thread::spawn(move || worker(state));
-    });
+    if !j.worker {
+        if let Err(e) = std::thread::Builder::new().name("install".into()).spawn(move || worker(state)) {
+            log!("install {}: job thread failed: {e}", j.queue.back().map_or("", |e| e.job.title_id.as_str()));
+            j.queue.pop_back();
+            return Err((500, format!("job thread: {e}")));
+        }
+        j.worker = true;
+    }
     Ok(())
 }
 
@@ -483,8 +478,30 @@ pub fn snapshot() -> (Option<Job>, Vec<Job>, Vec<(String, String)>) {
     (j.current.as_ref().map(|e| e.job.clone()), j.queue.iter().map(|e| e.job.clone()).collect(), j.results.clone())
 }
 
-/// Whether an install runs or waits in the queue: quit and self-update refuse then (the loopback
-/// server would go mid-download and leave a base install's marker).
+/// The drive an eject is releasing: enqueue refuses its packages meanwhile.
+static EJECTING: Mutex<Option<String>> = Mutex::new(None);
+
+/// Ends the hold of `hold_drive` when dropped.
+pub struct DriveHold;
+
+impl Drop for DriveHold {
+    fn drop(&mut self) {
+        *EJECTING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// For eject: Err when an install from under `dir` (ends in `/`) runs or waits, else no new one
+/// is queued from there until the hold drops. Checked and set under the queue lock, as enqueue.
+pub fn hold_drive(dir: &str) -> Result<DriveHold, ()> {
+    let (j, _) = jobs();
+    if j.current.iter().chain(&j.queue).any(|e| e.job.id.starts_with(dir)) {
+        return Err(());
+    }
+    *EJECTING.lock().unwrap_or_else(|e| e.into_inner()) = Some(dir.to_string());
+    Ok(DriveHold)
+}
+
+/// Whether an install runs or waits: quit and self-update refuse then.
 pub fn active() -> bool {
     let (j, _) = jobs();
     j.current.is_some() || !j.queue.is_empty()
@@ -594,10 +611,8 @@ fn not_found(conn: &mut TcpStream, keep: bool) -> std::io::Result<bool> {
     Ok(keep)
 }
 
-/// A loopback `GET|HEAD /pkg/<token>/<name>` connection from web.rs `handle`, `head` its first
-/// request (without the blank line). Answers it and the requests that follow on the connection
-/// (keep-alive) until it closes, idles, fails or the job stops serving. Only the running job's
-/// token is served; anything else is 404.
+/// Serves a loopback `/pkg/<token>/<name>` connection from web.rs: `head` is its first request,
+/// then keep-alive requests until close, idle, failure or stop. Only the running job's token; else 404.
 // ponytail: bytes web.rs read past the first head (a pipelined request) are lost; the installer
 // waits for each response before the next request.
 pub fn serve_conn(mut conn: TcpStream, head: &str) {
@@ -685,8 +700,8 @@ fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(Fi
     Ok(h.keep)
 }
 
-/// Sends bytes `start..end` of the package, marking each chunk sent as covered. The file is
-/// opened once per connection and checked against the job's stamp then and every RECHECK.
+/// Sends bytes `start..end`, marking each chunk covered. The file is opened once per connection
+/// and checked against the job's stamp then and every RECHECK.
 fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>, start: u64, end: u64)
     -> std::io::Result<()> {
     let changed = || format!("{} changed while it was being installed", srv.path.display());
@@ -704,7 +719,8 @@ fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>,
     }
     let (f, checked) = file.as_mut().expect("opened above");
     f.seek(SeekFrom::Start(start)).map_err(|e| srv.fail(format!("seek: {e}")))?;
-    let mut buf = vec![0u8; SEND_CHUNK];
+    // Sized to the range: the installer sends many small ones.
+    let mut buf = vec![0u8; usize::try_from(end - start).map_or(SEND_CHUNK, |n| n.min(SEND_CHUNK))];
     let mut at = start;
     while at < end {
         if srv.stop.load(Ordering::Relaxed) {
@@ -730,12 +746,17 @@ fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>,
 
 // ---- the job thread ----
 
-/// Runs the queue, one install at a time, for the payload's life.
+/// Runs the queue, one install at a time, until it is empty.
 fn worker(state: Arc<State>) {
     loop {
         let e = {
             let (mut j, cv) = jobs();
             loop {
+                // Under the lock, as enqueue's check: a job queued after this starts a new thread.
+                if j.current.is_none() && j.queue.is_empty() {
+                    j.worker = false;
+                    return;
+                }
                 // Rest mode: a queued install waits for the wake (polled: shutdown has no handle on `cv`).
                 if crate::shutdown::sleeping() {
                     j = cv.wait_timeout(j, std::time::Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
@@ -746,7 +767,6 @@ fn worker(state: Arc<State>) {
                     CANCEL.store(false, Ordering::SeqCst);
                     break e.clone();
                 }
-                j = cv.wait(j).unwrap_or_else(|e| e.into_inner());
             }
         };
         let r = run(&state, &e);
@@ -856,7 +876,7 @@ fn run(state: &State, e: &Entry) -> String {
     }
     let s = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if s.install_delete_source {
-        let roots = if s.scan_paths.is_empty() { crate::storage::default_scan_roots() } else { s.scan_paths.clone() };
+        let roots = crate::storage::owned_roots(&s.scan_paths);
         match crate::web::safe_delete_source(&e.src, &roots).map_err(String::from)
             .and_then(|()| std::fs::remove_file(path).map_err(|e| e.to_string())) {
             Ok(()) => log!("install {tid}: source deleted ({})", path.display()),
@@ -866,9 +886,8 @@ fn run(state: &State, e: &Entry) -> String {
     "done".into()
 }
 
-/// A base game: the marker first, then Kraken's own home-screen entry goes, so the real install
-/// gets a clean title id. Under `work`: no scan pass registers or mounts it meanwhile.
-/// Ok(true) when this call wrote the marker (false: an earlier failed install left it).
+/// A base game: marker first, then Kraken's own home-screen entry goes, so the install gets a clean
+/// title id. Under `work`: no scan pass touches it meanwhile. Ok(true): this call wrote the marker.
 fn prepare_base(state: &State, tid: &str) -> Result<bool, String> {
     let _work = state.work.lock().unwrap_or_else(|e| e.into_inner());
     let new = !crate::installed::marked(tid);
@@ -899,8 +918,8 @@ fn prepare_base(state: &State, tid: &str) -> Result<bool, String> {
     Ok(new)
 }
 
-/// Hands the URL to the installer and polls it until the install is done (Ok), fails, idles or
-/// is cancelled (Err). Cancel/failure of a fresh base task cancels it natively (SMP).
+/// Submits the URL and polls until done (Ok), failed, idle or cancelled (Err); a failed fresh base
+/// task is cancelled natively (SMP).
 fn install(e: &Entry, srv: &Serving, url: &str, fresh: bool) -> Result<(), String> {
     let tid = e.job.title_id.as_str();
     let mut t = Track::default();

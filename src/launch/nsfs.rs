@@ -1,9 +1,8 @@
 //! NSFS redirects of a backport's loose files into an installed title's sandbox /app0. Port of
-//! ShadowMountPlus 1.7 sm_pkg_backport.c: /dev/nsfsctl, a PLAIN redirect per file, an OVERLAY per
-//! directory missing in app0, recursion into a directory app0 has; the backport's fakelib/fakelib2
-//! at its root are left out (the common/lib overlay takes them). Up to 256 redirects per sandbox.
-//! State follows the namespace identity (app0's st_dev + statfs fsid): deletes only against the
-//! same namespace; a gone one released them. Kept in a static, so a watcher restart keeps them.
+//! SMP 1.7 sm_pkg_backport.c (/dev/nsfsctl): PLAIN per file, OVERLAY per directory app0 lacks,
+//! recursion into one it has; root fakelib/fakelib2 left out (the common/lib overlay takes them).
+//! Deletes only against the same namespace (app0's st_dev + fsid); a gone one released them.
+//! State is a static, so a watcher restart keeps it.
 use super::{all_mounts, same_fsid, top_mount, SANDBOX_ROOT};
 use std::ffi::CString;
 use std::fs;
@@ -66,11 +65,9 @@ fn os_err(code: i32) -> io::Error {
     io::Error::from_raw_os_error(code)
 }
 
-/// SMP create_child_redirects_locked as a plan: every entry of `src` (readdir order) against `dst`.
-/// A regular file -> PLAIN; a directory -> recurse when `dst` has it as a directory, OVERLAY when
-/// `dst` lacks it (ENOENT), ENOTDIR when `dst` has a non-directory; anything else (symlink) skipped.
-/// Only "fakelib"/"fakelib2" at the root are excluded (dot files are not). Past MAX_REDIRECTS: E2BIG,
-/// past MAX_DEPTH: ELOOP; any failure fails the whole plan (SMP rolls back every redirect).
+/// SMP create_child_redirects_locked as a plan: file -> PLAIN; dir -> recurse when `dst` has it,
+/// OVERLAY when it lacks it, ENOTDIR on a non-directory; symlinks skipped. E2BIG past MAX_REDIRECTS,
+/// ELOOP past MAX_DEPTH; any failure fails the whole plan.
 pub fn plan(src: &Path, dst: &Path) -> io::Result<Vec<Redirect>> {
     let mut out = Vec::new();
     walk(src, dst, true, 0, &mut out)?;
@@ -117,10 +114,9 @@ const AMPR_LIB: &str = "libSceAmpr.sprx";
 /// Where an install can carry its own libSceAmpr.sprx in /app0.
 const AMPR_DIRS: [&str; 3] = ["sce_module", "fakelib", "fakelib2"];
 
-/// ampr_installed off (no ng): the backport's own libSceAmpr.sprx is not redirected, and every
-/// libSceAmpr.sprx (any case) the install has in app0's AMPR_DIRS gets a PLAIN redirect to `system`,
-/// so the game runs the system's. Nothing when `system` is missing. ponytail: a backport dir
-/// redirected whole (OVERLAY, absent in app0) keeps a libSceAmpr.sprx inside it.
+/// ampr_installed off: drops the backport's libSceAmpr.sprx and redirects every one the install has
+/// in app0's AMPR_DIRS to `system` (nothing when it is missing).
+/// ponytail: a backport dir redirected whole (OVERLAY) keeps a libSceAmpr.sprx inside it.
 pub fn hide_ampr_plan(plan: &mut Vec<Redirect>, app0: &Path, system: &Path) {
     let is_ampr = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(AMPR_LIB));
     plan.retain(|r| !(r.kind == Kind::Plain && is_ampr(&r.dst)));
@@ -163,8 +159,7 @@ struct Active {
 /// Keyed by sandbox dir name ("PPSA00000_000").
 static ACTIVE: Mutex<Vec<(String, Active)>> = Mutex::new(Vec::new());
 
-/// `path` is a directory with an nsfs mounted right on it: its namespace identity.
-/// Err for a stat/statfs failure (ENOENT/ENOTDIR when it is not there), Ok(None) when not nsfs.
+/// The namespace identity of the nsfs mounted right on dir `path`; Ok(None) when not nsfs.
 fn ns_at(path: &str) -> io::Result<Option<Ns>> {
     let m = fs::metadata(path)?;
     if !m.is_dir() {
@@ -209,7 +204,7 @@ fn status(a: &Active) -> io::Result<bool> {
         Err(e) if gone_errno(&e) => {}
         Err(e) => return Err(e),
     }
-    // all_mounts logs and returns empty when getmntinfo fails: unknown, never proof of teardown (SMP).
+    // An empty table is a failed read: unknown, never proof of teardown (SMP).
     let mounts = all_mounts();
     if mounts.is_empty() {
         return Err(os_err(libc::EIO));
@@ -250,8 +245,8 @@ fn delete(fd: i32, dst: &CString) -> io::Result<()> {
     }
 }
 
-/// Deletes `a`'s redirects newest first; the ones that stay are kept in `a`. The first error, or a
-/// later non-EBUSY one after an EBUSY (SMP cleanup_session_locked: such a session is retained at once).
+/// Deletes `a`'s redirects newest first, keeping the ones that stay. Returns the first error, a
+/// non-EBUSY one winning over EBUSY (SMP cleanup_session_locked).
 fn delete_all(a: &mut Active, fd: i32) -> io::Result<()> {
     let mut first = None;
     let mut kept = Vec::new();
@@ -274,15 +269,13 @@ pub enum Applied {
     NotNsfs,
     /// This many redirects are in place (0: nothing in the backport outside fakelib/fakelib2).
     Done(usize),
-    /// The nsfs /app0 is not the final one yet: no eboot.bin in it (the system's first one can list
-    /// empty), or it is being replaced (a second one replaces it a few ms later: two at once, or the
-    /// namespace check after opening nsfsctl answers EBUSY). Tried again until exec.
+    /// Not the final nsfs /app0 yet: no eboot.bin in it, or it is being replaced (two at once, or
+    /// EBUSY from the namespace check). Tried again until exec.
     NotReady,
 }
 
-/// SMP sm_pkg_backport_on_sandbox_ready for sandbox `sandbox` of `tid`: redirects `backport` into its
-/// nsfs /app0. Again in the same namespace: Done with the count made before. A failed create rolls
-/// back every redirect made (SMP); one that cannot be deleted stays for release().
+/// SMP sm_pkg_backport_on_sandbox_ready: redirects `backport` into the sandbox's nsfs /app0; again
+/// in the same namespace: Done as before. A failed create rolls back; what stays waits for release().
 pub fn apply(tid: &str, sandbox: &str, backport: Option<&Path>, hide_ampr: bool) -> io::Result<Applied> {
     let own = format!("{SANDBOX_ROOT}/{sandbox}/app0");
     // Cheap first: called every 1 ms while the sandbox comes up.
@@ -363,10 +356,8 @@ pub fn apply(tid: &str, sandbox: &str, backport: Option<&Path>, hide_ampr: bool)
     Ok(Applied::Done(n))
 }
 
-/// SMP sm_pkg_backport_source_is_in_use: a recorded (live or retained) redirect reads from `path`
-/// or below it, so it must not be deleted. A record whose namespace is verified gone is dropped
-/// first (SMP prepare_session_locked reclaims those): one a failed release() retained (EIO from
-/// getmntinfo) or one whose sandbox went while no watcher ran never blocks the delete for good.
+/// SMP sm_pkg_backport_source_is_in_use: a recorded redirect reads from `path`, so it must not be
+/// deleted. Records whose namespace is verified gone are dropped first (SMP prepare_session_locked).
 pub fn in_use(path: &Path) -> bool {
     let reads = |a: &Active| a.root.as_ref().is_some_and(|r| r.starts_with(path) || path.starts_with(r));
     let mut active = ACTIVE.lock().unwrap();
@@ -385,9 +376,8 @@ pub fn has(sandbox: &str) -> bool {
     ACTIVE.lock().unwrap().iter().any(|(n, _)| n == sandbox)
 }
 
-/// SMP cleanup_session_locked for `sandbox`: deletes its redirects only while their namespace is
-/// still at app0; a gone namespace released them. Some(EBUSY) while it cannot be verified or a
-/// delete is busy (the caller retries); other errors keep them (SMP: retained), logged, None.
+/// SMP cleanup_session_locked: deletes `sandbox`'s redirects only while their namespace is still at
+/// app0. Some(EBUSY): unverified or busy, retry; other errors retain them, logged, None.
 pub fn release(sandbox: &str) -> Option<i32> {
     let mut busy = None;
     ACTIVE.lock().unwrap().retain_mut(|(n, a)| {

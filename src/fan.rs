@@ -1,5 +1,5 @@
-//! Fan tab (DESIGN.md: Settings `fan_*`, Flow, Module interfaces, Web API `GET /api/fan`): the fan target temperature of /dev/icc_fan (port of SMP sm_fan.c) and
-//! the SoC/CPU/M.2 temperatures for its chart. No thread while `fan_on` is false.
+//! Fan tab (DESIGN.md `fan_*`, `GET /api/fan`): the /dev/icc_fan target temperature (SMP sm_fan.c)
+//! and the SoC/CPU/M.2 temperatures. No thread while `fan_on` is false.
 use crate::config::{Settings, FAN_STOCK};
 use crate::web::State;
 use serde_json::{json, Value};
@@ -106,11 +106,10 @@ fn saved_stock() -> u8 {
         .unwrap_or(FAN_STOCK)
 }
 
-/// Before the first write of a run: the current target is the stock value (recorded in fan_stock)
-/// unless it is one the settings ask for.
+/// Before the first write of a run: the current target is the stock value unless the settings ask
+/// for it. None on a failed read (the write's previous value is used then).
 /// ponytail: "ours" = a target in the settings, so a run that never restored (crash, power cut) is
-/// not taken for stock; a target the user changed since then is. Upgrade: record what was written.
-/// A failed read gives None: the write's own previous value (set) is used instead.
+/// not taken for stock; a target the user changed since is. Upgrade: record what was written.
 fn find_stock(s: &Settings) -> Option<u8> {
     match get() {
         Ok(c) => Some(stock_of(c, s)),
@@ -245,7 +244,10 @@ pub fn ready(state: &Arc<State>) {
 pub fn sync(state: &Arc<State>) {
     if READY.load(Ordering::Acquire) && state.settings.lock().unwrap().fan_on && THREAD.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
         let state = Arc::clone(state);
-        std::thread::spawn(move || run(&state));
+        if let Err(e) = std::thread::Builder::new().spawn(move || run(&state)) {
+            log!("fan: thread: {e}");
+            THREAD.store(false, Ordering::Release);
+        }
     }
 }
 
@@ -283,9 +285,8 @@ fn run(state: &State) {
         }
         tries = 0;
         let (soc, cpu, m2) = sample();
-        // ponytail: "a game runs" = a title in `running` (the games Kraken Mount registered or watches);
-        // any other game counts as the menu.
-        // A game (CUSA/PPSA) before a homebrew that stays running beside it (as State::game_running).
+        // ponytail: "a game runs" = a title in `running`; any other game counts as the menu. A game
+        // (CUSA/PPSA) goes before a homebrew running beside it (as State::game_running).
         let tid = state.running.lock().unwrap().iter().min_by_key(|t| (crate::scan::homebrew(t), t.as_str())).cloned();
         let mut l = live();
         (l.soc, l.cpu, l.m2) = (soc, cpu, m2);
@@ -324,7 +325,7 @@ fn run(state: &State) {
 
 /// GET /api/fan. Without the thread: `enabled` false, no temperatures, no history.
 pub fn status() -> Value {
-    // ponytail: a failing device is not logged here (polled every 3 s); the thread logs its own errors.
+    // ponytail: not logged here (polled every 3 s); the thread logs its own errors.
     let current = get().ok();
     let l = live();
     json!({

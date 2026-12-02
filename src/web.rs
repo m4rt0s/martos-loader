@@ -15,8 +15,24 @@ use std::time::Duration;
 pub const PORT: u16 = 8097;
 const MAX_REQUEST: usize = 16 << 10;
 const LOG_LINES: usize = 100;
+/// The page: gzipped with `__VERSION__` filled in by ps5/build.sh (ui-gz), else the source (host check).
+/// ponytail: no inflate fallback for a client without Accept-Encoding: gzip; every browser sends it.
+#[cfg(feature = "ui-gz")]
+const UI: &[u8] = include_bytes!(env!("KRAKEN_UI_GZ"));
+#[cfg(feature = "ui-gz")]
+const UI_TYPE: &str = "text/html; charset=utf-8\r\nContent-Encoding: gzip";
+#[cfg(not(feature = "ui-gz"))]
 const UI: &str = include_str!("ui.html");
-const APP_ICON: &[u8] = include_bytes!("../ps5/icon0.png");
+#[cfg(not(feature = "ui-gz"))]
+const UI_TYPE: &str = "text/html; charset=utf-8";
+
+/// The bytes `GET /` serves.
+fn ui() -> Vec<u8> {
+    #[cfg(feature = "ui-gz")]
+    return UI.to_vec();
+    #[cfg(not(feature = "ui-gz"))]
+    UI.replace("__VERSION__", env!("CARGO_PKG_VERSION")).into_bytes()
+}
 
 #[derive(Clone)]
 pub struct Game {
@@ -243,11 +259,9 @@ fn bind_ip() -> &'static str {
     if LOOPBACK.load(Ordering::Relaxed) { "127.0.0.1" } else { "0.0.0.0" }
 }
 
-/// Single instance: binds PORT per `web_ui`, asking an older copy on it to quit first (POST
-/// /api/quit), retrying for 5 s. None: the port stays taken (an older build without /api/quit, or
-/// another app), so this copy must not run. The older copy is asked first, not after a failed bind:
-/// one on 0.0.0.0 and this one on 127.0.0.1 may both bind (SO_REUSEADDR). Asked again each try: it
-/// refuses while a scan pass (a build) runs.
+/// Single instance: asks an older copy to quit (POST /api/quit), then binds PORT; retries 5 s. None: port taken.
+// Asked before binding: 0.0.0.0 and 127.0.0.1 listeners can coexist (SO_REUSEADDR). Asked each try:
+// it refuses while a scan pass runs.
 pub fn take_port(web_ui: &str) -> Option<TcpListener> {
     LOOPBACK.store(web_ui == "loopback", Ordering::Relaxed);
     for _ in 0..20 {
@@ -298,80 +312,123 @@ impl Drop for ConnGuard {
     }
 }
 
-/// Listens on PORT (bind_ip) forever, one short-lived thread per connection. Once bound, registers
-/// the home-screen tile that opens the UI (once, in its own thread).
-pub fn serve(state: Arc<State>, mut listener: TcpListener) {
+/// Connection threads' stack: handlers keep only small arrays on it (SQLite, serde_json, the Files plan's
+/// per-folder recursion, image probes); the 2 MiB default reserved 64 MiB at the cap.
+const CONN_STACK: usize = 512 << 10;
+
+/// One short-lived thread for `conn`, within MAX_CONNS. A failed spawn drops the closure: the connection
+/// closes and the slot frees.
+fn spawn_conn(state: &Arc<State>, conn: TcpStream, smp: bool) {
+    let port = if smp { SMP_PORT } else { PORT };
+    let Some(guard) = ConnGuard::take() else { return };
+    // The listeners are non-blocking (poll); `handle` relies on blocking reads with a timeout.
+    if let Err(e) = conn.set_nonblocking(false) {
+        log!("web: connection on port {port}: blocking mode failed: {e}");
+        return;
+    }
+    let state = state.clone();
+    if let Err(e) = std::thread::Builder::new().stack_size(CONN_STACK).spawn(move || {
+        let _guard = guard;
+        let _ = handle(&state, conn, smp);
+    }) {
+        log!("web: connection thread on port {port} failed: {e}");
+    }
+}
+
+/// A non-blocking listener: poll says when to accept, and a connection gone meanwhile only gives WouldBlock.
+fn nonblocking(l: TcpListener, port: u16) -> TcpListener {
+    if let Err(e) = l.set_nonblocking(true) {
+        log!("web: non-blocking listener on port {port} failed: {e}; an accept may wait for the next connection");
+    }
+    l
+}
+
+/// Accepts on PORT (bind_ip) and on 127.0.0.1:SMP_PORT from this one thread (poll on both), one short-lived
+/// thread per connection. Once bound, registers the home-screen tile that opens the UI (once, in its own
+/// thread). SMP_PORT is busy while ShadowMount+ still runs: bound again every 2 s until it is free, and
+/// after an accept error (rest mode, as PORT).
+pub fn serve(state: Arc<State>, listener: TcpListener) {
+    use std::os::fd::AsRawFd;
     log!("web UI on port {PORT}");
     std::thread::spawn(|| crate::register::register_tile(PORT));
+    let mut listener = nonblocking(listener, PORT);
+    let (mut smp, mut smp_logged): (Option<TcpListener>, bool) = (None, false);
+    // An error or hang-up with nothing to accept: the socket is dead, bind it again.
+    let dead = |r: libc::c_short| r & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0;
+    // FreeBSD's non-blocking accept says EWOULDBLOCK before it checks a broken listener, while poll
+    // keeps reporting POLLIN: that many readable-but-empty wakes in a row count as dead too.
+    const EMPTY_WAKES: u32 = 50;
+    let mut empty = [0u32; 2];
     loop {
-        match listener.accept() {
-            Ok((conn, _)) => {
-                let Some(guard) = ConnGuard::take() else { continue };
-                let state = state.clone();
-                std::thread::spawn(move || {
-                    let _guard = guard;
-                    let _ = handle(&state, conn, false);
-                });
+        if smp.is_none() {
+            match TcpListener::bind(("127.0.0.1", SMP_PORT)) {
+                Ok(l) => {
+                    smp_logged = false;
+                    log!("ShadowMount+ API on 127.0.0.1:{SMP_PORT}");
+                    smp = Some(nonblocking(l, SMP_PORT));
+                }
+                Err(e) if !smp_logged => {
+                    smp_logged = true;
+                    log!("web: ShadowMount+ API port {SMP_PORT} busy ({e}); retrying every 2 s");
+                }
+                Err(_) => {}
             }
-            Err(e) => {
-                // Rest mode can close the listening socket (#110: after a wake the UI was gone and a
-                // second copy could bind the port). ponytail: any accept error rebinds (a transient one
-                // only drops the backlog); a dead socket whose accept blocks without an error is not seen.
-                log!("web: accept on port {PORT} failed: {e}; binding it again");
-                drop(listener);
-                listener = rebind(&state);
-                log!("web UI on port {PORT} again");
+        }
+        // A negative fd is skipped by poll: SMP_PORT not bound yet, wake in 2 s to try again.
+        let fd = |l: &TcpListener| libc::pollfd { fd: l.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let mut fds = [fd(&listener), smp.as_ref().map_or(libc::pollfd { fd: -1, events: 0, revents: 0 }, fd)];
+        let timeout = if smp.is_some() { -1 } else { 2000 };
+        if unsafe { libc::poll(fds.as_mut_ptr(), 2, timeout) } < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() != std::io::ErrorKind::Interrupted {
+                log!("web: poll on ports {PORT}, {SMP_PORT} failed: {e}");
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            continue;
+        }
+        if fds[0].revents != 0 {
+            let r = listener.accept();
+            empty[0] = if matches!(&r, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock) { empty[0] + 1 } else { 0 };
+            match r {
+                Ok((conn, _)) => spawn_conn(&state, conn, false),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && !dead(fds[0].revents) && empty[0] < EMPTY_WAKES => {}
+                Err(e) => {
+                    empty[0] = 0;
+                    // Rest mode can close the listening socket (#110: after a wake the UI was gone and a
+                    // second copy could bind the port). ponytail: any accept error rebinds (a transient one
+                    // only drops the backlog); SMP_PORT waits meanwhile (rebind sleeps 1 s per try).
+                    log!("web: accept on port {PORT} failed: {e}; binding it again");
+                    drop(listener);
+                    listener = nonblocking(rebind(&state), PORT);
+                    log!("web UI on port {PORT} again");
+                }
+            }
+        }
+        if let (Some(l), r) = (&smp, fds[1].revents) {
+            if r != 0 {
+                let a = l.accept();
+                empty[1] = if matches!(&a, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock) { empty[1] + 1 } else { 0 };
+                match a {
+                    Ok((conn, _)) => spawn_conn(&state, conn, true),
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && !dead(r) && empty[1] < EMPTY_WAKES => {}
+                    Err(e) => {
+                        empty[1] = 0;
+                        log!("web: accept on port {SMP_PORT} failed: {e}; binding it again");
+                        smp = None;
+                    }
+                }
             }
         }
     }
 }
 
-/// ShadowMount+'s default API port: clients that only know ShadowMount+ (Playden, RecompStore)
-/// on the console reach /api/v1 here (#126). Loopback only on purpose (SMP binds 0.0.0.0): ps5upload
-/// on a PC probes this port and would see both mounters running.
+/// ShadowMount+'s API port, for clients that only know SMP (Playden, RecompStore; #126).
+// Loopback only (SMP binds 0.0.0.0): ps5upload on a PC probes it and would see two mounters.
 pub const SMP_PORT: u16 = 10101;
 
 /// Whether a request on SMP_PORT is served: only /api/v1 (the UI, /pkg and the native API stay on PORT).
 fn smp_request(head: &str) -> bool {
     head.split_whitespace().nth(1).is_some_and(|t| t.starts_with("/api/v1/"))
-}
-
-/// Serves /api/v1 on 127.0.0.1:SMP_PORT forever. The port is busy while ShadowMount+ still runs:
-/// binds every 2 s until it is free, and again after an accept error (rest mode, as serve).
-pub fn serve_smp(state: Arc<State>) {
-    let mut logged = false;
-    loop {
-        let listener = match TcpListener::bind(("127.0.0.1", SMP_PORT)) {
-            Ok(l) => l,
-            Err(e) => {
-                if !logged {
-                    logged = true;
-                    log!("web: ShadowMount+ API port {SMP_PORT} busy ({e}); retrying every 2 s");
-                }
-                std::thread::sleep(Duration::from_secs(2));
-                continue;
-            }
-        };
-        logged = false;
-        log!("ShadowMount+ API on 127.0.0.1:{SMP_PORT}");
-        loop {
-            match listener.accept() {
-                Ok((conn, _)) => {
-                    let Some(guard) = ConnGuard::take() else { continue };
-                    let state = state.clone();
-                    std::thread::spawn(move || {
-                        let _guard = guard;
-                        let _ = handle(&state, conn, true);
-                    });
-                }
-                Err(e) => {
-                    log!("web: accept on port {SMP_PORT} failed: {e}; binding it again");
-                    break;
-                }
-            }
-        }
-        std::thread::sleep(Duration::from_secs(1));
-    }
 }
 
 /// Binds PORT again, retrying every second. A newer copy that took the port meanwhile wins: this
@@ -428,8 +485,12 @@ fn cached(ctype: &'static str, body: impl Into<Vec<u8>>) -> Reply {
 /// The AppCache manifest: the tile's page opens offline (no payload yet) and starts the saved ELF.
 /// Its comment changes with the version and the page, so a new build's page is fetched again.
 fn appcache() -> String {
-    let hash = UI.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
-    format!("CACHE MANIFEST\n# {} {hash:016x}\nCACHE:\n/\n/app-icon.png\nNETWORK:\n*\n", env!("CARGO_PKG_VERSION"))
+    static HASH: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let hash = HASH.get_or_init(|| ui().into_iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)));
+    // A 404 entry fails the whole AppCache update: the icon is listed only when the bundle has it.
+    let have = cfg!(feature = "self-copy") || Path::new(&format!("{}/icon0.png", crate::BUNDLE)).is_file();
+    let icon = if have { "/app-icon.png\n" } else { "" };
+    format!("CACHE MANIFEST\n# {} {hash:016x}\nCACHE:\n/\n{icon}NETWORK:\n*\n", env!("CARGO_PKG_VERSION"))
 }
 
 fn no_content() -> Reply {
@@ -507,8 +568,8 @@ fn set_excluded(s: &mut Settings, entry: &str, on: bool) -> bool {
 
 /// An `exclude` entry as config.rs stores it: absolute, no trailing `/` (except "/" itself).
 fn exclude_entry(path: &str) -> Option<String> {
-    // A control character (newline, tab) does not survive config.toml's string syntax.
-    if !path.starts_with('/') || path.chars().any(char::is_control) {
+    // A control character does not survive config.toml's string syntax; a `..` entry never matches a scanned path.
+    if !path.starts_with('/') || path.chars().any(char::is_control) || Path::new(path).components().any(|c| c == Component::ParentDir) {
         return None;
     }
     let p = path.trim_end_matches('/');
@@ -581,13 +642,21 @@ fn is_pkg_request(head: &str) -> bool {
 /// Request line + headers, and the body by Content-Length; Err(status) when the head exceeds
 /// MAX_REQUEST (431), the whole request would (413), or Content-Length is not a number (400).
 fn read_request(conn: &mut TcpStream) -> std::io::Result<Result<(String, Vec<u8>), u16>> {
+    // A whole request in REQUEST_TIME: a client trickling bytes under the read timeout would hold
+    // one of MAX_CONNS for minutes.
+    const REQUEST_TIME: Duration = Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + REQUEST_TIME;
     let mut buf = Vec::with_capacity(1024);
     let mut chunk = [0u8; 2048];
     // (end of the head, end of the body)
     let mut need: Option<(usize, usize)> = None;
+    // Where the search for the head's end resumes (no rescan of the whole buffer per read).
+    let mut scanned = 0;
     loop {
         if need.is_none() {
-            if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            let found = buf[scanned..].windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + scanned);
+            scanned = buf.len().saturating_sub(3);
+            if let Some(end) = found {
                 let head = String::from_utf8_lossy(&buf[..end]).into_owned();
                 let len = head.lines().find_map(|l| {
                     let (k, v) = l.split_once(':')?;
@@ -613,6 +682,9 @@ fn read_request(conn: &mut TcpStream) -> std::io::Result<Result<(String, Vec<u8>
             None if buf.len() > MAX_REQUEST => return Ok(Err(431)),
             _ => {}
         }
+        if std::time::Instant::now() >= deadline {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
         let n = conn.read(&mut chunk)?;
         if n == 0 {
             return Err(std::io::ErrorKind::UnexpectedEof.into());
@@ -627,9 +699,9 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
     let target = parts.next().unwrap_or("");
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     match (method, path) {
-        ("GET", "/") => cached("text/html; charset=utf-8", UI.replace("__VERSION__", env!("CARGO_PKG_VERSION"))),
+        ("GET", "/") => cached(UI_TYPE, ui()),
         ("GET", "/kraken.appcache") => cached("text/cache-manifest", appcache()),
-        ("GET", "/app-icon.png") => cached("image/png", APP_ICON),
+        ("GET", "/app-icon.png") => crate::bundled("icon0.png").map_or_else(not_found, |b| cached("image/png", b)),
         ("GET", "/api/state") => reply(200, "application/json", api_state(state)),
         ("GET", p) if p.starts_with("/api/sizes/") => sizes(state, &p["/api/sizes/".len()..]),
         ("POST", p) if p.starts_with("/api/sizes/") => duplicate_size(state, &p["/api/sizes/".len()..], body),
@@ -925,12 +997,9 @@ fn post_ng(state: &State, tid: &str, body: &[u8]) -> Reply {
     }
 }
 
-/// The fakelib overlay of one title on (`off` false) or off (overlay_off; only launchers set it, through
-/// /api/v1/games/fakelib: the game sheet has no switch). Off is refused for a pkg:
-/// it needs ampr-emu-ng's pkg mode. `unlisted`: a valid title id not in the library is set too
-/// (games/fakelib: a launcher sets it before the title's folder is first scanned, which waits while
-/// the launcher runs, so the first build and launch already go without the overlay); else 404.
-/// Ok(listed).
+/// The fakelib overlay of one title on or off (overlay_off; /api/v1/games/fakelib). Off is refused for
+/// a pkg (needs ng's pkg mode). `unlisted`: a title not in the library yet is set too (a launcher sets
+/// it before the first scan), else 404. Ok(listed).
 fn set_overlay(state: &State, tid: &str, off: bool, unlisted: bool) -> Result<bool, Fail> {
     if !crate::scan::valid_tid(tid) {
         return Err(fail(404, libc::ENOENT, "not found"));
@@ -1052,14 +1121,9 @@ fn report_text(g: &Game, s: &Settings, ampr: &serde_json::Value, crash: Option<&
 }
 
 fn api_state(state: &State) -> Vec<u8> {
-    let playgo_off = {
-        let s = state.settings.lk();
-        s.add_emulators.then(|| s.playgo_off.clone())
-    };
-    let (overlay_off, settings) = {
-        let s = state.settings.lk();
-        (s.overlay_off.clone(), s.clone())
-    };
+    let settings = state.settings.lk().clone();
+    let playgo_off = settings.add_emulators.then_some(settings.playgo_off.as_slice());
+    let overlay_off = &settings.overlay_off;
     let crashes = crate::crash::load();
     // A rebuild asked for but not started yet (the pass picks it up, or a game is running).
     let queued = state.forced.lk().clone();
@@ -1068,7 +1132,7 @@ fn api_state(state: &State) -> Vec<u8> {
     let installed = installed_map(&all_games);
     let install = install_summary(state, &all_games, &installed);
     let games: Vec<_> = all_games.iter().zip(presence(&all_games)).map(|(g, [registered, mounted, present])| {
-        let mut v = game_json(g, playgo_off.as_deref(), crashes.get(&g.src.title_id));
+        let mut v = game_json(g, playgo_off, crashes.get(&g.src.title_id));
         // The title has an installed copy (that row itself, or a Kraken source it beat).
         let have = installed.get(g.src.title_id.as_str());
         v["installed"] = have.is_some().into();
@@ -1330,7 +1394,7 @@ fn delete_source(state: &State, body: &[u8]) -> Reply {
     }
     let roots = {
         let settings = state.settings.lk();
-        if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
+        storage::owned_roots(&settings.scan_paths)
     };
     let src = Source { path: path.clone(), kind: Kind::Pkg, title_id: tid.clone(), title_name: String::new(),
         version: String::new(), drive: String::new(), size: 0, backport: None, image: None };
@@ -1477,8 +1541,8 @@ fn files_guard(state: &State, resolve: bool) -> Vec<PathBuf> {
     v.extend(crate::image::mounts().into_iter().flat_map(|(mp, image)| [mp, image]));
     let (current, queue, _) = crate::install::snapshot();
     v.extend(current.iter().chain(&queue).map(|j| PathBuf::from(&j.id)));
-    // The caches hold game-written files and are mounted for the titles; the saved copy is what elfldr loads.
-    v.extend([crate::cache::CACHES, crate::installed::MARKERS, crate::SELF_COPY].map(PathBuf::from));
+    // The caches hold game-written files and are mounted for the titles; the saved copy is what elfldr loads, with its bundle.
+    v.extend([crate::cache::CACHES, crate::installed::MARKERS, crate::SELF_COPY, crate::BUNDLE].map(PathBuf::from));
     // files.rs compares paths as text: each also as resolved, so a link above one does not hide it.
     // Not for the listing, which only compares names (and canonicalizing every path per call is slow).
     if !resolve {
@@ -1662,7 +1726,7 @@ fn delete_duplicate(state: &State, tid: &str, dup: &Source) -> Reply {
     }
     let roots = {
         let settings = state.settings.lk();
-        if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
+        storage::owned_roots(&settings.scan_paths)
     };
     if let Err(reason) = safe_delete_source(dup, &roots) {
         log!("{tid}: delete rejected: duplicate {}: {reason}", dup.path.display());
@@ -1721,7 +1785,7 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     }
     let roots = {
         let settings = state.settings.lk();
-        if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
+        storage::owned_roots(&settings.scan_paths)
     };
     if let Err(reason) = safe_delete_source(&src, &roots) {
         log!("{tid}: delete rejected {}: {reason}", src.origin().display());
@@ -1902,7 +1966,7 @@ fn delete_hidden(state: &State, body: &[u8]) -> Reply {
     }
     let roots = {
         let settings = state.settings.lk();
-        if settings.scan_paths.is_empty() { storage::default_scan_roots() } else { settings.scan_paths.clone() }
+        storage::owned_roots(&settings.scan_paths)
     };
     if let Err(reason) = safe_delete_source(&src, &roots) {
         log!("{tid}: delete rejected: hidden {path}: {reason}");
@@ -1955,17 +2019,14 @@ fn delete_hidden(state: &State, body: &[u8]) -> Reply {
 }
 
 
-/// POST /api/files, body = a folder (empty = the scan roots that exist): the Scan rules view's listing,
-/// a port of ps5-dump-forge's listing::list_dir. Folders first, then by name; non-UTF-8 and
-/// unreadable entries left out; each with `excluded` (scan::excluded) so the view shows what the scan
-/// skips, and `included` when the entry's own `include` entry is what lets the scan see it. The view
-/// includes and excludes through /api/v1/manual/{add,remove}.
+/// POST /api/files, body = a folder (empty = the scan roots that exist): the Scan rules listing
+/// (dump-forge list_dir), each entry with `excluded` and `included` (its own include entry overrides).
 /// ponytail: a link keeps its own path (the one the scan and `exclude` see), not its target's; a
 /// truncated listing is the first 10,000 the folder yields, sorted, not the first 10,000 by name.
 fn files(state: &State, body: &[u8]) -> Reply {
     let Ok(path) = std::str::from_utf8(body) else { return reply(400, "text/plain", "path: expected UTF-8") };
     let (exclude, include, roots) = {
-        let s = state.settings.lock().unwrap();
+        let s = state.settings.lk();
         (s.exclude.clone(), s.include.clone(), storage::scan_roots(&s.scan_paths))
     };
     let excluded = |p: &Path| crate::scan::excluded(p, &exclude, &include);
@@ -2024,7 +2085,7 @@ fn scanpath(state: &State, body: &[u8]) -> Reply {
     }
     let mut last = false;
     let r = change_settings(state, &format!("scan path {path}"), |s| {
-        let mut list = if s.scan_paths.is_empty() { storage::all_default_roots() } else { s.scan_paths.clone() };
+        let mut list = storage::owned_roots(&s.scan_paths);
         let changed = set_member(&mut list, &path, on);
         // An empty list means the defaults again, so it is refused too.
         if changed && !on && (list.is_empty() || !storage::scan_roots(&list).iter().any(|r| Path::new(r).is_dir())) {
@@ -2326,6 +2387,16 @@ fn eject(state: &State, body: &[u8]) -> Reply {
     if state.paused() {
         return reply(409, "text/plain", "a game is running");
     }
+    // ponytail: any Files job refuses (its paths may be on any drive); a stuck job blocks eject until cancelled.
+    if crate::files::active() {
+        log!("eject {path} refused: a file job is running");
+        return reply(409, "text/plain", "a file job is running");
+    }
+    // Held to the end: no install from the drive is queued while it is released.
+    let Ok(_hold) = crate::install::hold_drive(&format!("{path}/")) else {
+        log!("eject {path} refused: an install from it is running or queued");
+        return reply(409, "text/plain", "an install is running");
+    };
     // ponytail: the drive's identity is taken now, not when the page was drawn; a drive swapped in
     // between is ejected. Harmless: it is only an unmount.
     // An unreadable table fails closed: the dependency checks below need it.

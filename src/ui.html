@@ -1729,17 +1729,14 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 </div>
 <script>
 'use strict';
-// AppCache serves the cached page first and fetches a newer one (another build) in the background:
-// show that one now, not only on the next open.
-// Not under an open game sheet or confirmation: it waits for them to close.
+// A newer AppCache build shows at once, but not under an open sheet or confirmation.
 function reloadWhenIdle() {
   if (modalOpen() || !$('confirm').hidden) { setTimeout(reloadWhenIdle, 2000); return; }
   location.reload();
 }
 if (window.applicationCache) window.applicationCache.addEventListener('updateready', reloadWhenIdle);
-// The focus highlight (html.kbd) shows only after a navigation key (arrows, Tab, Escape); a mouse click
-// or a tap hides it. Never on a PlayStation: its D-pad drives the browser's own cursor, not the focus,
-// so a clicked control would light up again on the next D-pad press.
+// Focus ring (html.kbd) only after a navigation key. Never on a PlayStation: its D-pad drives a
+// cursor, so a clicked control would light up again on the next press.
 (function () {
   var h = document.documentElement;
   if (/PlayStation (?:4|5)\b/i.test(navigator.userAgent || '')) return;
@@ -1752,11 +1749,9 @@ if (window.applicationCache) window.applicationCache.addEventListener('updaterea
 })();
 var $ = function (id) { return document.getElementById(id); };
 
-// ---- i18n: English is the source and the fallback; t(key, args) fills {name} from args ----
-// Stays as it is in every language: Kraken Mount, paths, file names, title ids, versions,
-// L2/R2, PKG/LZ4/ZSTD, ampr-emu-ng, GB/MB, the scheme names Abyss/Ember/Moss.
-// A key missing in a language falls back to `en`.
-// To add a translation: fill its object below with the same keys (all keys are in `en`).
+// ---- i18n: `en` is the source and the fallback; t(key, args) fills {name} from args ----
+// Never translated: Kraken Mount, paths, title ids, versions, L2/R2, PKG/LZ4/ZSTD, ampr-emu-ng, GB/MB, scheme names.
+// Every language has the same keys as `en`.
 var MSG = {
   en: {
     // Header, tabs, banners
@@ -2328,6 +2323,19 @@ var MSG = {
     srEmpty: '此文件夹为空。', srTruncated: '仅显示前 {n} 项。', srCount: '此处已排除 {n}/{total} 项',
     srLoadFailed: '无法打开文件夹：{error}', srSetFailed: '无法更改：{error}',
     scanRulesHint: '扫描路径，以及扫描在其中跳过或恢复的内容。', scanRulesEdit: '编辑', srDrives: '浏览驱动器', srAddPath: '添加为扫描路径', srRemovePath: '移除扫描路径',
+    filesTab: '文件', flRoots: '驱动器', flUp: '上级', flOpen: '打开', flMkdir: '新建文件夹', flNewName: '新建文件夹', flRefresh: '刷新',
+    flFolders: '文件夹', flFilter: '按名称筛选', flCount: '{d} 个文件夹，{f} 个文件', flName: '名称', flSize: '大小', flLink: '链接', flMounted: '已挂载',
+    flMountedNote: '已挂载的条目（被 Kraken Mount 或 ShadowMount+ 占用）无法重命名、移动或删除。',
+    flBmOn: '收藏此文件夹', flBmOff: '取消收藏', flBmRemove: '移除收藏 {name}', flRename: '重命名', flMoveTo: '移动到', flCopyTo: '复制到', flMore: '更多',
+    flUnpack: '解包', flInstall: '安装', flDelete: '删除', flStop: '停止',
+    flPickmove: '将 {name} 移动到', flPickcopy: '将 {name} 复制到', flPickunpack: '将 {name} 解包到', flParent: '上级文件夹', flChoose: '选择此文件夹',
+    flReplaceTitle: '替换 {name}？', flReplaceText: '{name} 已存在于 {dir}。文件将被替换；文件夹将合并到现有文件夹中。', flReplace: '替换',
+    flNameBad: '名称不能为空、不能包含 /，也不能是 . 或 ..', flSame: '它已经在那里了。',
+    flEmpty: '此文件夹为空。', flTruncated: '仅显示前 {n} 个条目。', flFree: '可用 {free}，共 {total}',
+    flLoadFailed: '无法打开文件夹：{error}', flFailed: '无法完成：{error}',
+    flDelTitle: '删除 {name}？', flDelText: '{path} 及其中的所有内容将被永久删除。',
+    flJobcopy: '正在复制', flJobmove: '正在移动', flJobunpack: '正在解包', flJobdelete: '正在删除',
+    flStateDone: '完成', flStateCancelled: '已停止', flStateError: '失败', flFiles: '{done}/{total} 个文件',
     gAppearance: '外观', uiTheme: '主题', themeDark: '深色', themeLight: '浅色', uiScheme: '配色方案',
     gLibrary: '游戏库与扫描', gEmu: '模拟器',
     gWeb: "网页界面访问", webUiHint: "谁可以打开此页面（端口 8097）。下次启动 Kraken Mount 时生效。“仅主机”会把其他所有设备挡在外面，如果此浏览器不在主机上也会被挡住：可在主机自带的浏览器中撤销。", webAll: "所有设备", webLoop: "仅主机 (127.0.0.1)",
@@ -2559,6 +2567,19 @@ var MSG = {
     srEmpty: 'Dieser Ordner ist leer.', srTruncated: 'Nur die ersten {n} Einträge werden angezeigt.', srCount: '{n} von {total} hier ausgeschlossen',
     srLoadFailed: 'Ordner konnte nicht geöffnet werden: {error}', srSetFailed: 'Änderung fehlgeschlagen: {error}',
     scanRulesHint: 'Scan-Pfade und was der Scan darin überspringt oder zurückholt.', scanRulesEdit: 'Bearbeiten', srDrives: 'Laufwerke durchsuchen', srAddPath: 'Als Scan-Pfad hinzufügen', srRemovePath: 'Scan-Pfad entfernen',
+    filesTab: 'Dateien', flRoots: 'Laufwerke', flUp: 'Hoch', flOpen: 'Öffnen', flMkdir: 'Neuer Ordner', flNewName: 'Neuer Ordner', flRefresh: 'Aktualisieren',
+    flFolders: 'Ordner', flFilter: 'Nach Name filtern', flCount: '{d} Ordner, {f} Dateien', flName: 'Name', flSize: 'Größe', flLink: 'Link', flMounted: 'eingehängt',
+    flMountedNote: 'Eingehängte Einträge (von Kraken Mount oder ShadowMount+ belegt) können nicht umbenannt, verschoben oder gelöscht werden.',
+    flBmOn: 'Diesen Ordner merken', flBmOff: 'Lesezeichen entfernen', flBmRemove: 'Lesezeichen {name} entfernen', flRename: 'Umbenennen', flMoveTo: 'Verschieben nach', flCopyTo: 'Kopieren nach', flMore: 'Mehr',
+    flUnpack: 'Entpacken', flInstall: 'Installieren', flDelete: 'Löschen', flStop: 'Stopp',
+    flPickmove: '{name} verschieben nach', flPickcopy: '{name} kopieren nach', flPickunpack: '{name} entpacken nach', flParent: 'Übergeordneter Ordner', flChoose: 'Diesen Ordner wählen',
+    flReplaceTitle: '{name} ersetzen?', flReplaceText: '{name} existiert bereits in {dir}. Eine Datei wird ersetzt, ein Ordner mit dem vorhandenen zusammengeführt.', flReplace: 'Ersetzen',
+    flNameBad: 'Ein Name darf nicht leer sein, kein / enthalten und nicht . oder .. sein', flSame: 'Es ist schon dort.',
+    flEmpty: 'Dieser Ordner ist leer.', flTruncated: 'Nur die ersten {n} Einträge werden gezeigt.', flFree: '{free} frei von {total}',
+    flLoadFailed: 'Der Ordner kann nicht geöffnet werden: {error}', flFailed: 'Das ging nicht: {error}',
+    flDelTitle: '{name} löschen?', flDelText: '{path} wird mit allem darin endgültig gelöscht.',
+    flJobcopy: 'Kopieren', flJobmove: 'Verschieben', flJobunpack: 'Entpacken', flJobdelete: 'Löschen',
+    flStateDone: 'Fertig', flStateCancelled: 'Gestoppt', flStateError: 'Fehlgeschlagen', flFiles: '{done} von {total} Dateien',
     gAppearance: 'Darstellung', uiTheme: 'Design', themeDark: 'Dunkel', themeLight: 'Hell', uiScheme: 'Farbschema',
     gLibrary: 'Bibliothek & Scan', gEmu: 'Emulatoren',
     gWeb: "Zugriff auf die Web-Oberfläche", webUiHint: "Wer diese Seite öffnen darf (Port 8097). Gilt ab dem nächsten Start von Kraken Mount. „Nur Konsole“ sperrt alle anderen Geräte aus, auch diesen Browser, wenn er nicht auf der Konsole läuft: im Browser der Konsole selbst rückgängig machen.", webAll: "Alle Geräte", webLoop: "Nur Konsole (127.0.0.1)",
@@ -2790,6 +2811,19 @@ var MSG = {
     srEmpty: 'Esta carpeta está vacía.', srTruncated: 'Solo se muestran las primeras {n} entradas.', srCount: '{n} de {total} excluidos aquí',
     srLoadFailed: 'No se pudo abrir la carpeta: {error}', srSetFailed: 'No se pudo cambiar: {error}',
     scanRulesHint: 'Rutas de escaneo y lo que el escaneo omite o recupera dentro de ellas.', scanRulesEdit: 'Editar', srDrives: 'Explorar unidades', srAddPath: 'Añadir como ruta de escaneo', srRemovePath: 'Quitar ruta de escaneo',
+    filesTab: 'Archivos', flRoots: 'Unidades', flUp: 'Subir', flOpen: 'Abrir', flMkdir: 'Nueva carpeta', flNewName: 'Nueva carpeta', flRefresh: 'Actualizar',
+    flFolders: 'Carpetas', flFilter: 'Filtrar por nombre', flCount: '{d} carpetas, {f} archivos', flName: 'Nombre', flSize: 'Tamaño', flLink: 'enlace', flMounted: 'montado',
+    flMountedNote: 'Las entradas montadas (en uso por Kraken Mount o ShadowMount+) no se pueden renombrar, mover ni eliminar.',
+    flBmOn: 'Guardar esta carpeta en marcadores', flBmOff: 'Quitar el marcador', flBmRemove: 'Quitar el marcador {name}', flRename: 'Renombrar', flMoveTo: 'Mover a', flCopyTo: 'Copiar a', flMore: 'Más',
+    flUnpack: 'Desempaquetar', flInstall: 'Instalar', flDelete: 'Eliminar', flStop: 'Detener',
+    flPickmove: 'Mover {name} a', flPickcopy: 'Copiar {name} a', flPickunpack: 'Desempaquetar {name} en', flParent: 'Carpeta superior', flChoose: 'Elegir esta carpeta',
+    flReplaceTitle: '¿Reemplazar {name}?', flReplaceText: '{name} ya existe en {dir}. Un archivo se reemplaza; una carpeta se fusiona con la existente.', flReplace: 'Reemplazar',
+    flNameBad: 'Un nombre no puede estar vacío, contener / ni ser . o ..', flSame: 'Ya está ahí.',
+    flEmpty: 'Esta carpeta está vacía.', flTruncated: 'Solo se muestran las primeras {n} entradas.', flFree: '{free} libres de {total}',
+    flLoadFailed: 'No se pudo abrir la carpeta: {error}', flFailed: 'No se pudo hacer: {error}',
+    flDelTitle: '¿Eliminar {name}?', flDelText: '{path} se elimina para siempre, con todo lo que contiene.',
+    flJobcopy: 'Copiando', flJobmove: 'Moviendo', flJobunpack: 'Desempaquetando', flJobdelete: 'Eliminando',
+    flStateDone: 'Hecho', flStateCancelled: 'Detenido', flStateError: 'Error', flFiles: '{done} de {total} archivos',
     gAppearance: 'Apariencia', uiTheme: 'Tema', themeDark: 'Oscuro', themeLight: 'Claro', uiScheme: 'Esquema de color',
     gLibrary: 'Biblioteca y escaneo', gEmu: 'Emuladores',
     gWeb: "Acceso a la interfaz web", webUiHint: "Quién puede abrir esta página (puerto 8097). Se aplica en el próximo inicio de Kraken Mount. «Solo la consola» deja fuera a los demás dispositivos, también a este navegador si no está en la consola: se deshace en el navegador de la propia consola.", webAll: "Todos los dispositivos", webLoop: "Solo la consola (127.0.0.1)",
@@ -3021,6 +3055,19 @@ var MSG = {
     srEmpty: 'Ce dossier est vide.', srTruncated: 'Seules les {n} premières entrées sont affichées.', srCount: '{n} sur {total} exclus ici',
     srLoadFailed: "Impossible d'ouvrir le dossier : {error}", srSetFailed: 'Impossible de modifier : {error}',
     scanRulesHint: "Chemins d'analyse, et ce que l'analyse ignore ou rétablit à l'intérieur.", scanRulesEdit: 'Modifier', srDrives: 'Parcourir les lecteurs', srAddPath: "Ajouter comme chemin d'analyse", srRemovePath: "Retirer le chemin d'analyse",
+    filesTab: 'Fichiers', flRoots: 'Lecteurs', flUp: 'Haut', flOpen: 'Ouvrir', flMkdir: 'Nouveau dossier', flNewName: 'Nouveau dossier', flRefresh: 'Actualiser',
+    flFolders: 'Dossiers', flFilter: 'Filtrer par nom', flCount: '{d} dossiers, {f} fichiers', flName: 'Nom', flSize: 'Taille', flLink: 'lien', flMounted: 'monté',
+    flMountedNote: 'Les éléments montés (utilisés par Kraken Mount ou ShadowMount+) ne peuvent être ni renommés, ni déplacés, ni supprimés.',
+    flBmOn: 'Ajouter ce dossier aux favoris', flBmOff: 'Retirer le favori', flBmRemove: 'Retirer le favori {name}', flRename: 'Renommer', flMoveTo: 'Déplacer vers', flCopyTo: 'Copier vers', flMore: 'Plus',
+    flUnpack: 'Décompresser', flInstall: 'Installer', flDelete: 'Supprimer', flStop: 'Arrêter',
+    flPickmove: 'Déplacer {name} vers', flPickcopy: 'Copier {name} vers', flPickunpack: 'Décompresser {name} vers', flParent: 'Dossier parent', flChoose: 'Choisir ce dossier',
+    flReplaceTitle: 'Remplacer {name} ?', flReplaceText: "{name} existe déjà dans {dir}. Un fichier est remplacé ; un dossier est fusionné avec l'existant.", flReplace: 'Remplacer',
+    flNameBad: 'Un nom ne peut pas être vide, contenir / ni être . ou ..', flSame: 'Il y est déjà.',
+    flEmpty: 'Ce dossier est vide.', flTruncated: 'Seuls les {n} premiers éléments sont affichés.', flFree: '{free} libres sur {total}',
+    flLoadFailed: "Impossible d'ouvrir le dossier : {error}", flFailed: 'Action impossible : {error}',
+    flDelTitle: 'Supprimer {name} ?', flDelText: '{path} est supprimé définitivement, avec tout son contenu.',
+    flJobcopy: 'Copie', flJobmove: 'Déplacement', flJobunpack: 'Décompression', flJobdelete: 'Suppression',
+    flStateDone: 'Terminé', flStateCancelled: 'Arrêté', flStateError: 'Échec', flFiles: '{done} sur {total} fichiers',
     gAppearance: 'Apparence', uiTheme: 'Thème', themeDark: 'Sombre', themeLight: 'Clair', uiScheme: 'Palette de couleurs',
     gLibrary: 'Bibliothèque et analyse', gEmu: 'Émulateurs',
     gWeb: "Accès à l'interface web", webUiHint: "Qui peut ouvrir cette page (port 8097). S'applique au prochain démarrage de Kraken Mount. « Console seule » exclut tous les autres appareils, ce navigateur aussi s'il n'est pas sur la console : s'annule dans le navigateur de la console.", webAll: "Tous les appareils", webLoop: "Console seule (127.0.0.1)",
@@ -3252,6 +3299,19 @@ var MSG = {
     srEmpty: 'このフォルダーは空です。', srTruncated: '最初の {n} 件だけを表示しています。', srCount: 'ここで除外中: {n} / {total}',
     srLoadFailed: 'フォルダーを開けませんでした: {error}', srSetFailed: '変更できませんでした: {error}',
     scanRulesHint: 'スキャンパスと、その中でスキャンが除外または復帰させるもの。', scanRulesEdit: '編集', srDrives: 'ドライブを参照', srAddPath: 'スキャンパスに追加', srRemovePath: 'スキャンパスから削除',
+    filesTab: 'ファイル', flRoots: 'ドライブ', flUp: '上へ', flOpen: '開く', flMkdir: '新しいフォルダー', flNewName: '新しいフォルダー', flRefresh: '更新',
+    flFolders: 'フォルダー', flFilter: '名前で絞り込む', flCount: 'フォルダー {d} 個、ファイル {f} 個', flName: '名前', flSize: 'サイズ', flLink: 'リンク', flMounted: 'マウント中',
+    flMountedNote: 'マウント中の項目（Kraken Mount または ShadowMount+ が使用中）は名前の変更、移動、削除ができません。',
+    flBmOn: 'このフォルダーをブックマーク', flBmOff: 'ブックマークを解除', flBmRemove: 'ブックマーク {name} を解除', flRename: '名前を変更', flMoveTo: '移動先', flCopyTo: 'コピー先', flMore: 'その他',
+    flUnpack: '展開', flInstall: 'インストール', flDelete: '削除', flStop: '停止',
+    flPickmove: '{name} の移動先', flPickcopy: '{name} のコピー先', flPickunpack: '{name} の展開先', flParent: '親フォルダー', flChoose: 'このフォルダーを選択',
+    flReplaceTitle: '{name} を置き換えますか？', flReplaceText: '{name} は {dir} に既にあります。ファイルは置き換えられ、フォルダーは既存のものに統合されます。', flReplace: '置き換える',
+    flNameBad: '名前は空にできず、/ を含めることも . や .. にすることもできません', flSame: '既にそこにあります。',
+    flEmpty: 'このフォルダーは空です。', flTruncated: '最初の {n} 件のみ表示しています。', flFree: '空き {free} / {total}',
+    flLoadFailed: 'フォルダーを開けません: {error}', flFailed: '実行できません: {error}',
+    flDelTitle: '{name} を削除しますか？', flDelText: '{path} は中身ごと完全に削除されます。',
+    flJobcopy: 'コピー中', flJobmove: '移動中', flJobunpack: '展開中', flJobdelete: '削除中',
+    flStateDone: '完了', flStateCancelled: '停止しました', flStateError: '失敗', flFiles: '{done} / {total} ファイル',
     gAppearance: '外観', uiTheme: 'テーマ', themeDark: 'ダーク', themeLight: 'ライト', uiScheme: 'カラースキーム',
     gLibrary: 'ライブラリとスキャン', gEmu: 'エミュレーター',
     gWeb: "Web UI へのアクセス", webUiHint: "このページを開ける人（ポート 8097）。次回の Kraken Mount 起動時に反映されます。「本体のみ」は他のすべての端末を締め出します。このブラウザが本体上でなければこのブラウザも対象です。本体のブラウザで元に戻せます。", webAll: "すべての端末", webLoop: "本体のみ (127.0.0.1)",
@@ -3483,6 +3543,19 @@ var MSG = {
     srEmpty: 'Esta pasta está vazia.', srTruncated: 'Só as primeiras {n} entradas são mostradas.', srCount: '{n} de {total} excluídos aqui',
     srLoadFailed: 'Não foi possível abrir a pasta: {error}', srSetFailed: 'Não foi possível alterar: {error}',
     scanRulesHint: 'Caminhos de varredura e o que a varredura ignora ou traz de volta dentro deles.', scanRulesEdit: 'Editar', srDrives: 'Procurar unidades', srAddPath: 'Adicionar como caminho de varredura', srRemovePath: 'Remover caminho de varredura',
+    filesTab: 'Arquivos', flRoots: 'Unidades', flUp: 'Acima', flOpen: 'Abrir', flMkdir: 'Nova pasta', flNewName: 'Nova pasta', flRefresh: 'Atualizar',
+    flFolders: 'Pastas', flFilter: 'Filtrar por nome', flCount: '{d} pastas, {f} arquivos', flName: 'Nome', flSize: 'Tamanho', flLink: 'link', flMounted: 'montado',
+    flMountedNote: 'Itens montados (em uso pelo Kraken Mount ou ShadowMount+) não podem ser renomeados, movidos nem excluídos.',
+    flBmOn: 'Adicionar esta pasta aos favoritos', flBmOff: 'Remover o favorito', flBmRemove: 'Remover o favorito {name}', flRename: 'Renomear', flMoveTo: 'Mover para', flCopyTo: 'Copiar para', flMore: 'Mais',
+    flUnpack: 'Descompactar', flInstall: 'Instalar', flDelete: 'Excluir', flStop: 'Parar',
+    flPickmove: 'Mover {name} para', flPickcopy: 'Copiar {name} para', flPickunpack: 'Descompactar {name} em', flParent: 'Pasta superior', flChoose: 'Escolher esta pasta',
+    flReplaceTitle: 'Substituir {name}?', flReplaceText: '{name} já existe em {dir}. Um arquivo é substituído; uma pasta é mesclada com a existente.', flReplace: 'Substituir',
+    flNameBad: 'Um nome não pode ser vazio, conter / nem ser . ou ..', flSame: 'Já está lá.',
+    flEmpty: 'Esta pasta está vazia.', flTruncated: 'Só as primeiras {n} entradas são mostradas.', flFree: '{free} livres de {total}',
+    flLoadFailed: 'Não foi possível abrir a pasta: {error}', flFailed: 'Não foi possível fazer isso: {error}',
+    flDelTitle: 'Excluir {name}?', flDelText: '{path} é excluído para sempre, com tudo o que contém.',
+    flJobcopy: 'Copiando', flJobmove: 'Movendo', flJobunpack: 'Descompactando', flJobdelete: 'Excluindo',
+    flStateDone: 'Concluído', flStateCancelled: 'Parado', flStateError: 'Falhou', flFiles: '{done} de {total} arquivos',
     gAppearance: 'Aparência', uiTheme: 'Tema', themeDark: 'Escuro', themeLight: 'Claro', uiScheme: 'Esquema de cores',
     gLibrary: 'Biblioteca e escaneamento', gEmu: 'Emuladores',
     gWeb: "Acesso à interface web", webUiHint: "Quem pode abrir esta página (porta 8097). Vale a partir da próxima inicialização do Kraken Mount. «Só o console» bloqueia todos os outros dispositivos, inclusive este navegador se não estiver no console: desfaz-se no navegador do próprio console.", webAll: "Todos os dispositivos", webLoop: "Só o console (127.0.0.1)",
@@ -3714,6 +3787,19 @@ var MSG = {
     srEmpty: 'Questa cartella è vuota.', srTruncated: 'Sono mostrate solo le prime {n} voci.', srCount: '{n} di {total} esclusi qui',
     srLoadFailed: 'Impossibile aprire la cartella: {error}', srSetFailed: 'Impossibile modificare: {error}',
     scanRulesHint: 'Percorsi di scansione e ciò che la scansione salta o riporta al loro interno.', scanRulesEdit: 'Modifica', srDrives: 'Sfoglia unità', srAddPath: 'Aggiungi come percorso di scansione', srRemovePath: 'Rimuovi percorso di scansione',
+    filesTab: 'File', flRoots: 'Unità', flUp: 'Su', flOpen: 'Apri', flMkdir: 'Nuova cartella', flNewName: 'Nuova cartella', flRefresh: 'Aggiorna',
+    flFolders: 'Cartelle', flFilter: 'Filtra per nome', flCount: '{d} cartelle, {f} file', flName: 'Nome', flSize: 'Dimensione', flLink: 'link', flMounted: 'montato',
+    flMountedNote: 'Le voci montate (in uso da Kraken Mount o ShadowMount+) non si possono rinominare, spostare o eliminare.',
+    flBmOn: 'Aggiungi questa cartella ai segnalibri', flBmOff: 'Rimuovi il segnalibro', flBmRemove: 'Rimuovi il segnalibro {name}', flRename: 'Rinomina', flMoveTo: 'Sposta in', flCopyTo: 'Copia in', flMore: 'Altro',
+    flUnpack: 'Estrai', flInstall: 'Installa', flDelete: 'Elimina', flStop: 'Ferma',
+    flPickmove: 'Sposta {name} in', flPickcopy: 'Copia {name} in', flPickunpack: 'Estrai {name} in', flParent: 'Cartella superiore', flChoose: 'Scegli questa cartella',
+    flReplaceTitle: 'Sostituire {name}?', flReplaceText: '{name} esiste già in {dir}. Un file viene sostituito; una cartella viene unita a quella esistente.', flReplace: 'Sostituisci',
+    flNameBad: 'Un nome non può essere vuoto, contenere / o essere . o ..', flSame: 'È già lì.',
+    flEmpty: 'Questa cartella è vuota.', flTruncated: 'Sono mostrate solo le prime {n} voci.', flFree: '{free} liberi su {total}',
+    flLoadFailed: 'Impossibile aprire la cartella: {error}', flFailed: 'Impossibile farlo: {error}',
+    flDelTitle: 'Eliminare {name}?', flDelText: '{path} viene eliminato per sempre, con tutto il contenuto.',
+    flJobcopy: 'Copia in corso', flJobmove: 'Spostamento', flJobunpack: 'Estrazione', flJobdelete: 'Eliminazione',
+    flStateDone: 'Fatto', flStateCancelled: 'Fermato', flStateError: 'Non riuscito', flFiles: '{done} di {total} file',
     gAppearance: 'Aspetto', uiTheme: 'Tema', themeDark: 'Scuro', themeLight: 'Chiaro', uiScheme: 'Schema colori',
     gLibrary: 'Libreria e scansione', gEmu: 'Emulatori',
     gWeb: "Accesso all'interfaccia web", webUiHint: "Chi può aprire questa pagina (porta 8097). Vale dal prossimo avvio di Kraken Mount. «Solo console» esclude tutti gli altri dispositivi, anche questo browser se non è sulla console: si annulla nel browser della console stessa.", webAll: "Tutti i dispositivi", webLoop: "Solo console (127.0.0.1)",
@@ -3945,6 +4031,19 @@ var MSG = {
     srEmpty: '이 폴더는 비어 있습니다.', srTruncated: '처음 {n}개 항목만 표시됩니다.', srCount: '여기서 {total}개 중 {n}개 제외됨',
     srLoadFailed: '폴더를 열 수 없습니다: {error}', srSetFailed: '변경할 수 없습니다: {error}',
     scanRulesHint: '스캔 경로, 그리고 그 안에서 스캔이 건너뛰거나 다시 포함하는 항목.', scanRulesEdit: '편집', srDrives: '드라이브 찾아보기', srAddPath: '스캔 경로로 추가', srRemovePath: '스캔 경로 제거',
+    filesTab: '파일', flRoots: '드라이브', flUp: '위로', flOpen: '열기', flMkdir: '새 폴더', flNewName: '새 폴더', flRefresh: '새로 고침',
+    flFolders: '폴더', flFilter: '이름으로 필터', flCount: '폴더 {d}개, 파일 {f}개', flName: '이름', flSize: '크기', flLink: '링크', flMounted: '마운트됨',
+    flMountedNote: '마운트된 항목(Kraken Mount 또는 ShadowMount+가 사용 중)은 이름 변경, 이동, 삭제할 수 없습니다.',
+    flBmOn: '이 폴더 북마크', flBmOff: '북마크 해제', flBmRemove: '북마크 {name} 해제', flRename: '이름 변경', flMoveTo: '이동', flCopyTo: '복사', flMore: '더 보기',
+    flUnpack: '압축 풀기', flInstall: '설치', flDelete: '삭제', flStop: '중지',
+    flPickmove: '{name} 이동 위치', flPickcopy: '{name} 복사 위치', flPickunpack: '{name} 압축 풀 위치', flParent: '상위 폴더', flChoose: '이 폴더 선택',
+    flReplaceTitle: '{name}을(를) 바꿀까요?', flReplaceText: '{name}이(가) {dir}에 이미 있습니다. 파일은 바뀌고 폴더는 기존 폴더에 합쳐집니다.', flReplace: '바꾸기',
+    flNameBad: '이름은 비어 있거나 /를 포함하거나 . 또는 ..일 수 없습니다', flSame: '이미 그곳에 있습니다.',
+    flEmpty: '이 폴더는 비어 있습니다.', flTruncated: '처음 {n}개 항목만 표시됩니다.', flFree: '{total} 중 {free} 사용 가능',
+    flLoadFailed: '폴더를 열 수 없습니다: {error}', flFailed: '실행할 수 없습니다: {error}',
+    flDelTitle: '{name}을(를) 삭제할까요?', flDelText: '{path}이(가) 안의 모든 내용과 함께 영구 삭제됩니다.',
+    flJobcopy: '복사 중', flJobmove: '이동 중', flJobunpack: '압축 푸는 중', flJobdelete: '삭제 중',
+    flStateDone: '완료', flStateCancelled: '중지됨', flStateError: '실패', flFiles: '파일 {done}/{total}',
     gAppearance: '모양', uiTheme: '테마', themeDark: '다크', themeLight: '라이트', uiScheme: '색 구성',
     gLibrary: '라이브러리 및 스캔', gEmu: '에뮬레이터',
     gWeb: "웹 UI 접근", webUiHint: "이 페이지를 열 수 있는 대상(포트 8097). 다음에 Kraken Mount를 시작할 때 적용됩니다. '본체만'은 다른 모든 기기를 차단하며, 이 브라우저가 본체에 있지 않으면 이 브라우저도 차단됩니다. 본체의 브라우저에서 되돌립니다.", webAll: "모든 기기", webLoop: "본체만 (127.0.0.1)",
@@ -4176,6 +4275,19 @@ var MSG = {
     srEmpty: 'هذا المجلد فارغ.', srTruncated: 'تُعرض أول {n} عناصر فقط.', srCount: 'المستبعد هنا: {n} من {total}',
     srLoadFailed: 'تعذّر فتح المجلد: {error}', srSetFailed: 'تعذّر التغيير: {error}',
     scanRulesHint: 'مسارات المسح، وما يتخطاه المسح أو يعيده داخلها.', scanRulesEdit: 'تحرير', srDrives: 'تصفح المحركات', srAddPath: 'إضافة كمسار مسح', srRemovePath: 'إزالة مسار المسح',
+    filesTab: 'الملفات', flRoots: 'المحركات', flUp: 'لأعلى', flOpen: 'فتح', flMkdir: 'مجلد جديد', flNewName: 'مجلد جديد', flRefresh: 'تحديث',
+    flFolders: 'المجلدات', flFilter: 'تصفية بالاسم', flCount: '{d} مجلدات، {f} ملفات', flName: 'الاسم', flSize: 'الحجم', flLink: 'رابط', flMounted: 'مركّب',
+    flMountedNote: 'لا يمكن إعادة تسمية العناصر المركّبة (التي يستخدمها Kraken Mount أو ShadowMount+) أو نقلها أو حذفها.',
+    flBmOn: 'إضافة هذا المجلد إلى الإشارات المرجعية', flBmOff: 'إزالة الإشارة المرجعية', flBmRemove: 'إزالة الإشارة المرجعية {name}', flRename: 'إعادة تسمية', flMoveTo: 'نقل إلى', flCopyTo: 'نسخ إلى', flMore: 'المزيد',
+    flUnpack: 'فك الحزمة', flInstall: 'تثبيت', flDelete: 'حذف', flStop: 'إيقاف',
+    flPickmove: 'نقل {name} إلى', flPickcopy: 'نسخ {name} إلى', flPickunpack: 'فك {name} إلى', flParent: 'المجلد الأعلى', flChoose: 'اختيار هذا المجلد',
+    flReplaceTitle: 'استبدال {name}؟', flReplaceText: '{name} موجود بالفعل في {dir}. يُستبدل الملف؛ ويُدمج المجلد مع المجلد الموجود.', flReplace: 'استبدال',
+    flNameBad: 'لا يمكن أن يكون الاسم فارغًا أو يحتوي على / أو يكون . أو ..', flSame: 'إنه هناك بالفعل.',
+    flEmpty: 'هذا المجلد فارغ.', flTruncated: 'تُعرض أول {n} عناصر فقط.', flFree: '{free} متاحة من {total}',
+    flLoadFailed: 'تعذر فتح المجلد: {error}', flFailed: 'تعذر تنفيذ ذلك: {error}',
+    flDelTitle: 'حذف {name}؟', flDelText: 'يُحذف {path} نهائيًا مع كل ما بداخله.',
+    flJobcopy: 'جارٍ النسخ', flJobmove: 'جارٍ النقل', flJobunpack: 'جارٍ فك الحزمة', flJobdelete: 'جارٍ الحذف',
+    flStateDone: 'تم', flStateCancelled: 'متوقف', flStateError: 'فشل', flFiles: '{done} من {total} ملفات',
     gAppearance: 'المظهر', uiTheme: 'السمة', themeDark: 'داكن', themeLight: 'فاتح', uiScheme: 'نظام الألوان',
     gLibrary: 'المكتبة والمسح', gEmu: 'المحاكيات',
     gWeb: "الوصول إلى واجهة الويب", webUiHint: "من يمكنه فتح هذه الصفحة (المنفذ 8097). يسري عند التشغيل التالي لـ Kraken Mount. «الجهاز فقط» يحجب كل الأجهزة الأخرى، وهذا المتصفح أيضًا إن لم يكن على الجهاز: يُلغى من متصفح الجهاز نفسه.", webAll: "كل الأجهزة", webLoop: "الجهاز فقط (127.0.0.1)",
@@ -4412,10 +4524,8 @@ function inFilter(g) {
   if (filter === 'duplicate') return g.status === 'duplicate';
   return filter === 'all' || gameKind(g) === filter;
 }
-// Where the user is lives in the address, so a reload comes back to it:
-// #library?kind=lz4&drive=/mnt/usb0&q=god&game=PPSA02530. replaceState: a filter adds no back-button entry.
-// Read once: the filters before the first render, the tab and the open game after the first state
-// (restoreNav); saveNav waits until then so the start-up renders don't overwrite the address.
+// The view lives in the address (#library?kind=lz4&drive=/mnt/usb0&q=god&game=PPSA02530) via replaceState.
+// Read once; saveNav waits for restoreNav so start-up renders don't overwrite it.
 var navStart = readNav(), navReady = false;
 function readNav() {
   var h = location.hash.replace(/^#/, ''), i = h.indexOf('?'), out = { view: i < 0 ? h : h.slice(0, i) };
@@ -4858,10 +4968,8 @@ async function unhide(path) {
 $('hdall').onclick = function () {
   ask(t('hdAllTitle'), t('hdAllText', { n: hiddenList.length }), t('hdUnhideAll'), function () { unhide(null); });
 };
-// Scan rules screen (the #rules section, opened from Settings): one folder (POST /api/files; '' =
-// the scan roots), Open and a Scan switch per entry. The switch goes through
-// /api/v1/manual/remove and add, which follow quer3q's include rules (web.rs set_excluded), so the
-// screen never edits `exclude` or `include` itself. Add / Remove scan path: POST /api/scanpath.
+// Scan rules screen (#rules, from Settings): POST /api/files lists a folder ('' = scan roots). The Scan
+// switch goes through /api/v1/manual/remove|add (web.rs set_excluded), never editing exclude/include here.
 var rulesDir = '', rulesData = null, rulesReq = 0, rulesRoots = [];
 function renderRules(d) {
   var box = $('srlist'), list = d && Array.isArray(d.entries) ? d.entries : [];
@@ -5510,13 +5618,15 @@ async function pollFilesJob() {
     if (r.ok) filesJob = await r.json();
   } catch (e) { setBanner('offline', true); }
   renderFilesJob();
+  // Two overlapping calls (setView, startFilesJob) must not leave two timer chains.
+  clearTimeout(filesTimer);
   if (filesBusy()) filesTimer = setTimeout(pollFilesJob, 1000);
   else if (was) { flCache = {}; loadFiles(filesDir); schedule(200); }
 }
 $('flrefresh').onclick = function () { flCache = {}; loadFiles(filesDir); };
 $('flup').onclick = function () { if (filesData && filesData.parent != null) loadFiles(filesData.parent); };
 $('flbm').onclick = function () { if (filesDir) { flBmSet(flBmToggle(flBmGet(), filesDir)); flBmRefresh(); } };
-$('fljcancel').onclick = function () { fetch('/api/files/cancel', { method: 'POST' }).then(pollFilesJob); };
+$('fljcancel').onclick = function () { fetch('/api/files/cancel', { method: 'POST' }).then(pollFilesJob, pollFilesJob); };
 $('flmk').onclick = function () { flEdit = { mk: true }; renderFiles(filesData); };
 // Circle / Backspace: one folder up.
 function filesBack() { loadFiles(filesData.parent || ''); }
@@ -5945,17 +6055,14 @@ function renderModal() {
   setText(st, status);
   st.className = 'tag m-status' + (g.status === 'ready' ? ' green' : '');
   setText($('m-type'), installed ? t(g.retail ? 'typeInstRetail' : 'typeInstFpkg') : badgeText(g) + ' (' + g.kind + ')');
-  // [label, value, kind]: 'mono' for paths, 'wide' for a path that takes the whole row. The fields
-  // fill two columns row by row.
-  // A duplicate has no cache of its own (the title's is the library copy's): no cache rows.
+  // [label, value, kind]: 'mono' for paths, 'wide' for a full-row path; two columns, row by row.
+  // A duplicate uses the library copy's cache: no cache rows.
   var dup = g.status === 'duplicate';
   var rows = [[t(installed ? 'fInstalledOn' : 'fDrive'), driveLabel(g.drive)], [t('fBackport'), backport]];
   if (!dup) rows.push([t('fCacheSize'), fmtSize(g.cache_size)], [t('fCacheBuilt'), fmtTime(g.cache_built)]);
-  // Path | cache path as the third pair (cache path under cache built).
   rows.push([t('fPath'), g.image || g.path || '—', 'mono']);
   if (!dup) rows.push([t('fCachePath'), (state.cache && state.cache.path ? state.cache.path : '/data/krakenmount/caches') + '/' + g.title_id, 'mono']);
-  // The last crash of this title (crashes.json, the console's crash folder).
-  // A Kraken source of an installed title is listed under it: the installed copy wins.
+  // Kraken sources of an installed title are listed under it (the installed copy wins).
   if (installed) allGames().forEach(function (d) {
     if (d.title_id === g.title_id && d.status === 'duplicate') rows.push([t('fAlsoFound'), d.path + ' ' + t('alsoFoundWhy'), 'wide']);
   });
@@ -6007,11 +6114,8 @@ function renderModal() {
   $('m-playgo-row').hidden = retail || !(g.playgo === true || g.playgo_off) || (g.kind !== 'pkg' && !!g.overlay_off);
   if (!pg._busy) pg.checked = !g.playgo_off;
   pg.disabled = !!pg._busy || g.status === 'duplicate' || g.status === 'building';
-  // The ampr-emu-ng switch: installed games and plain folders with inject_ampr (ng_off is null on
-  // the others: zstd/LZ4 folders and pkg games cannot start without it). A folder with its overlay off
-  // gets no ampr-emu-ng anyway.
-  // An installed FPKG that carries its own ampr emulator: always through ampr-emu-ng (ng_forced),
-  // the switch locked on and its hint highlighted.
+  // The ampr-emu-ng switch: ng_off is null where ng is required (zstd/LZ4, pkg); none for a folder with
+  // its overlay off. ng_forced (an installed FPKG with its own ampr emulator) locks it on.
   var ng = $('m-ng'), ngHint = $('m-ng-hint'), ngKey = g.ng_forced ? 'ngForcedHint' : g.kind === 'folder' ? 'ngFolderHint' : 'ngHint';
   ngHint.className = g.ng_forced ? 'hint forced' : 'hint';
   $('m-ng-row').hidden = retail || g.ng_off == null || (g.kind === 'folder' && !!g.overlay_off);
@@ -6219,7 +6323,7 @@ function ask(title, message, yes, fn) {
   setText($('ctitle'), title);
   setText($('ctext'), message);
   setText($('cyes'), yes);
-    confirmFn = fn;
+  confirmFn = fn;
   confirmOpener = document.activeElement;
   $('confirm').hidden = false;
   syncInert();
@@ -6317,8 +6421,10 @@ async function poll() {
   } catch (e) {
     if (window.console) console.error(e);
   }
-  if (!stopped) schedule(2000);
+  // A hidden page (another tab, a game in front) polls slowly; visibilitychange polls at once.
+  if (!stopped) schedule(document.hidden ? 15000 : 2000);
 }
+document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(0); });
 
 // The new copy had 2 minutes to answer with its version (polls failing or not): show the error.
 function updTimedOut() {
@@ -6329,7 +6435,6 @@ function updTimedOut() {
 }
 // The self-update notice (state.update). Later hides it until the page reloads.
 // from: the running version when Update was pressed; a poll that sees another version reloads the page.
-// ponytail: no time limit; a new copy that never starts leaves "Updating..." under the offline banner.
 var upd = { v: '', hidden: false, busy: false, error: '', from: null };
 function renderUpdate() {
   var u = state && state.update;

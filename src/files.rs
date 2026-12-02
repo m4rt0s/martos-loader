@@ -533,8 +533,7 @@ pub fn active() -> bool {
     job().as_ref().is_some_and(|j| j.state == "running")
 }
 
-/// Whether the running job writes or removes at, under or above `path`: the scan treats such a folder
-/// as still being copied (its stability check reads only a few files).
+/// Whether the running job writes or removes at, under or above `path` (the scan's stability check).
 pub fn writing(path: &Path) -> bool {
     job().as_ref().is_some_and(|j| {
         let near = |p: &str| !p.is_empty() && (path.starts_with(p) || Path::new(p).starts_with(path));
@@ -812,7 +811,7 @@ fn move_now(from: &Path, to: &Path, way: &Way) -> io::Result<()> {
         Way::Copy(merge) => {
             // Copied in full first; the original goes only after (never a cross-device rename).
             copy_all(from, to, merge, true)?;
-            // A Stop that came as the copy ended keeps both; once started, the delete runs to the end.
+            // A Stop as the copy ended keeps both; one during the delete leaves the original partial, the copy whole.
             cancelled()?;
             CANCEL.store(false, Ordering::SeqCst);
             delete(from).map_err(|e| Error::other(format!("copied {} to {}, but deleting the original stopped part way: {e}", from.display(), to.display())))

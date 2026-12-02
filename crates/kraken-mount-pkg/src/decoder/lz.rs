@@ -9,11 +9,9 @@ const SEED: usize = 8;
 /// The closest a match may reference.
 const MIN_DISTANCE: usize = 8;
 
-/// The MSB-first bit reader (Huffman table headers, LZ offsets, length escapes) over
-/// `[start, end)`, forward or backward, zeros past the range: the original's 24-bit
-/// `BitReader` bits, with a 64-bit accumulator refilled eight bytes at a time. `acc` holds `n`
-/// valid bits at the top; `fed` counts the bits put in (zero padding past the range included),
-/// so `fed - n` are the bits consumed.
+/// The MSB-first bit reader (Huffman headers, LZ offsets, length escapes) over `[start, end)`, forward or backward, zeros past the
+/// range: the original's 24-bit `BitReader` with a 64-bit accumulator refilled eight bytes at a time. `acc` holds `n` valid bits at
+/// the top; `fed` counts bits put in (padding included), so `fed - n` are consumed.
 pub(crate) struct Msb<'a> {
     src: &'a [u8],
     /// Forward: the next byte; backward: one past it.
@@ -281,12 +279,10 @@ unsafe fn add16(d: *mut u8, s: *const u8, b: *const u8) {
     }
 }
 
-/// Literals `lits[at..at + n]` into `out[dst..dst + n]`, delta-coded against the byte `last`
-/// back when `delta`. `end` is the half's end.
+/// Literals `lits[at..at + n]` into `out[dst..dst + n]`, delta-coded against the byte `last` back when `delta`. `end` is the half's end.
 ///
-/// SAFETY (caller): `at + n <= lits.len()`, `dst + n <= end <= out.len()`, and with `delta`,
-/// `MIN_DISTANCE <= last <= dst`. Bytes of `out[dst + n..end]` may be overwritten: the half
-/// writes them later, in order, before anything reads them.
+/// SAFETY (caller): `at + n <= lits.len()`, `dst + n <= end <= out.len()`, and with `delta`, `MIN_DISTANCE <= last <= dst`.
+/// Bytes of `out[dst + n..end]` may be overwritten: the half writes them later, in order, before anything reads them.
 #[inline(always)]
 unsafe fn put_literals(out: *mut u8, dst: usize, end: usize, lits: &[u8], at: usize, n: usize, delta: bool, last: usize) {
     let s = lits.as_ptr().add(at);
@@ -330,9 +326,8 @@ unsafe fn put_literals(out: *mut u8, dst: usize, end: usize, lits: &[u8], at: us
 
 /// `out[dst..dst + len] = out[dst - dist..]`, byte by byte in effect. `end` is the half's end.
 ///
-/// SAFETY (caller): `MIN_DISTANCE <= dist <= dst` and `dst + len <= end <= out.len()`. Each
-/// chunk is at most `dist` bytes (16 when `dist >= 16`, else 8 as `dist >= 8`), so it reads
-/// only bytes already written. Over-copy (only when `end - dst >= len + 16`) stays below `end`.
+/// SAFETY (caller): `MIN_DISTANCE <= dist <= dst` and `dst + len <= end <= out.len()`. Each chunk is at most `dist` bytes (16 when
+/// `dist >= 16`, else 8), so it reads only written bytes. Over-copy (only when `end - dst >= len + 16`) stays below `end`.
 #[inline(always)]
 unsafe fn copy_match(out: *mut u8, dst: usize, end: usize, dist: usize, len: usize) {
     let d = out.add(dst);
@@ -483,9 +478,8 @@ fn peek(lens: &[u8], k: usize) -> usize {
     }
 }
 
-/// The length at `lens[lk]`, an escape (255) or a missing byte, through [`Lengths::next`]:
-/// `(add + length, the next lk)`. Out of line: it is rare, and inline it costs the hot loop
-/// registers.
+/// The length at `lens[lk]`, an escape (255) or a missing byte, through [`Lengths::next`]: `(add + length, the next lk)`.
+/// Out of line: rare, and inline it costs the hot loop registers.
 #[cold]
 #[inline(never)]
 fn escape(lens: &mut Lengths, lk: usize, add: usize) -> Result<(usize, usize), Error> {
@@ -507,9 +501,8 @@ fn commands<const DELTA: bool>(
     lens: &mut Lengths,
 ) -> Result<(usize, usize, [usize; 3]), Error> {
     let mut lit_at = 0usize;
-    // Recent offsets, most recent first, kept in registers: taking slot `kind` (3: the next
-    // new one) moves it to the front and shifts the slots before it back by one, with
-    // conditional moves (the kind is unpredictable).
+    // Recent offsets, most recent first, in registers: slot `kind` (3: the next new one) moves to the front, earlier slots shift back by
+    // one, with conditional moves (the kind is unpredictable).
     let (mut r0, mut r1, mut r2) = (8usize, 8usize, 8usize);
     // The hot indices live in locals: `lens` and `offs` go by reference to out-of-line slow
     // paths, so their fields would stay in memory, a store-to-load round trip per command.
@@ -528,8 +521,7 @@ fn commands<const DELTA: bool>(
             (lit, lk) = escape(lens, lk - 1, 0)?;
         }
         let lit = if !DELTA && lit <= 64 && lit_at + 64 <= lits.len() && dst + 64 <= end {
-            // Plain runs up to 64 as four 16-byte chunks whatever their length: runs of 32..63
-            // are common there, and a branch on the length would be unpredictable.
+            // Plain runs up to 64 as four 16-byte chunks whatever the length (runs of 32..63 are common; a length branch would be unpredictable).
             // SAFETY: `lit_at + 64 <= lits.len()` and `dst + 64 <= end <= out.len()` (caller).
             unsafe {
                 let (s, d) = (lits.as_ptr().add(lit_at), op.add(dst));
@@ -540,16 +532,13 @@ fn commands<const DELTA: bool>(
             lit
         } else if lit <= 16 && lit_at + 16 <= lits.len() && dst + 16 <= end {
             // Short run: one 16-byte chunk, its tail rewritten later in order.
-            // SAFETY: `lit_at + 16 <= lits.len()`, `dst + 16 <= end <= out.len()` (caller);
-            // `8 <= r0 <= dst` (every match checks its distance), so each 8-byte base word
-            // ends at or before the bytes being written: it is already written.
+            // SAFETY: `lit_at + 16 <= lits.len()`, `dst + 16 <= end <= out.len()` (caller); `8 <= r0 <= dst` (every match checks its distance),
+            // so each 8-byte base word ends at or before the bytes being written.
             unsafe {
                 let (s, d) = (lits.as_ptr().add(lit_at), op.add(dst));
                 if DELTA {
                     add8(d, s, d.sub(r0));
-                    // The second chunk always, so there is no branch on the length: for runs
-                    // up to 8 it is slack, and its base moves to the first's (written before)
-                    // so that it does not wait on the chunk just stored.
+                    // The second chunk always (no length branch): for runs up to 8 it is slack, its base moves to the first's so it does not wait on the store.
                     let b2 = select_unpredictable(lit > 8, d.add(8).sub(r0), d.sub(r0));
                     add8(d.add(8), s.add(8), b2);
                 } else {
@@ -558,10 +547,8 @@ fn commands<const DELTA: bool>(
             }
             lit
         } else if DELTA && lit <= 64 && lit_at + 64 <= lits.len() && dst + 64 <= end {
-            // Medium delta run: whole chunks up to 64 bytes, no loop (a loop's exit is a
-            // mispredicted branch on Zen 2).
-            // SAFETY: as for the short run, with 64 bytes of room; a 16-byte chunk only when
-            // `r0 >= 16`, so each base chunk ends at or before the bytes being written.
+            // Medium delta run: whole chunks up to 64 bytes, no loop (a loop exit mispredicts on Zen 2).
+            // SAFETY: as for the short run with 64 bytes of room; a 16-byte chunk only when `r0 >= 16`, so each base chunk ends before the bytes written.
             unsafe {
                 let (s, d) = (lits.as_ptr().add(lit_at), op.add(dst));
                 if r0 >= 16 {
@@ -586,9 +573,8 @@ fn commands<const DELTA: bool>(
         };
         dst += lit;
         lit_at += lit;
-        // Recent offsets: kind 0..=2 reuses slot `kind` and moves it to the front; 3 pushes a
-        // new one. Either way slots below `kind` (all three for 3) shift back by one. The next
-        // new offset is read every time and consumed only when kind is 3.
+        // Recent offsets: kind 0..=2 reuses slot `kind` and moves it to the front; 3 pushes a new one; slots below `kind` shift back by one.
+        // The next new offset is read every time and consumed only when kind is 3.
         if bi == bn {
             offs.bi = bi;
             offs.fill()?;
@@ -617,10 +603,8 @@ fn commands<const DELTA: bool>(
             return err("kraken: match out of bounds");
         }
         if mlen <= 32 && dst + 32 <= end {
-            // Four 8-byte chunks whatever the length, so there is no branch on it: chunk k
-            // reads up to `dst + k + 8 - dist <= dst + k`, written before. For a match up to
-            // 16 the last two are slack (rewritten later) and read from the first's source
-            // instead, so that they do not wait on the chunks just stored.
+            // Four 8-byte chunks whatever the length (no branch): chunk k reads up to `dst + k + 8 - dist <= dst + k`, written before. For a match up
+            // to 16 the last two are slack (rewritten later) and read from the first's source so they do not wait on the stores.
             // SAFETY: `MIN_DISTANCE <= dist <= dst` (checked) and `dst + 32 <= end`.
             unsafe {
                 let d = op.add(dst);
@@ -632,8 +616,7 @@ fn commands<const DELTA: bool>(
                 copy8(select_unpredictable(long, s.add(24), s), d.add(24));
             }
         } else if mlen <= 16 && dst + 16 <= end {
-            // `mlen <= 16`: two 8-byte chunks; the second reads at most to `dst + 16 - dist <=
-            // dst + 8`, written by the first. Bytes past `dst + mlen` are rewritten later.
+            // `mlen <= 16`: two 8-byte chunks; the second reads at most to `dst + 16 - dist <= dst + 8`, written by the first. Bytes past `dst + mlen` are rewritten later.
             // SAFETY: `MIN_DISTANCE <= dist <= dst` (checked) and `dst + 16 <= end`.
             unsafe {
                 let d = op.add(dst);

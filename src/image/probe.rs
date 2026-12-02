@@ -83,7 +83,11 @@ fn read(image: &Path, fs: Fs) -> io::Result<Probe> {
     if size > MAX_PARAM_BYTES {
         return Err(bad(format!("{param_path}: {size} bytes")));
     }
-    let param = tree.read(&param_path).map_err(|e| bad(format!("{param_path}: {e}")))?;
+    // An I/O error stays one, so probe() retries it next pass.
+    let param = tree.read(&param_path).map_err(|e| match e {
+        ps5upload_fpkg::Error::Io(io) => io,
+        e => bad(format!("{param_path}: {e}")),
+    })?;
     let has = |name: &str| files.iter().any(|f| *f == format!("{prefix}{name}"));
     let (zstd, lz4) = (has("ampr_zstd.index"), has("ampr_assets.index"));
     Ok(Probe { game, param, inner, zstd, lz4 })
@@ -91,8 +95,8 @@ fn read(image: &Path, fs: Fs) -> io::Result<Probe> {
 
 type Key = (PathBuf, u64, i64);
 
-/// One probe per (path, size, mtime), errors included: an image is walked again only when it
-/// changes, not every scan pass.
+/// One probe per (path, size, mtime), bad-image errors included: an image is walked again only
+/// when it changes, not every scan pass.
 static CACHE: OnceLock<Mutex<HashMap<Key, Result<Probe, (ErrorKind, String)>>>> = OnceLock::new();
 
 /// The game in `image` (format `fs`), read without attaching it. `size` and `mtime` are the file's.
@@ -103,10 +107,13 @@ pub fn probe(image: &Path, fs: Fs, size: u64, mtime: i64) -> io::Result<Probe> {
         return r.clone().map_err(|(k, m)| Error::new(k, m));
     }
     let r = read(image, fs);
-    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-    // An older version of the same file is not read again.
-    cache.retain(|k, _| k.0 != key.0);
-    cache.insert(key, r.as_ref().map(Probe::clone).map_err(|e| (e.kind(), e.to_string())));
+    // An OS error (USB hiccup, drive spinning up) is retried next pass; a bad or truncated image is kept.
+    if r.as_ref().err().is_none_or(|e| e.raw_os_error().is_none()) {
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        // An older version of the same file is not read again.
+        cache.retain(|k, _| k.0 != key.0);
+        cache.insert(key, r.as_ref().map(Probe::clone).map_err(|e| (e.kind(), e.to_string())));
+    }
     r
 }
 

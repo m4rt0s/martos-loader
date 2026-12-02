@@ -1,6 +1,5 @@
-//! Kraken's Huffman-coded arrays (array type 2), decode side (`kraken/huff.rs:261-462`).
-//! Codes are canonical, lengths 1..=11, and must fill the 2048-entry table exactly. The body is
-//! the code-length table, a LE16 split, then streams A | C | B-reversed (symbol i from i % 3).
+//! Kraken's Huffman-coded arrays (array type 2), decode side (`kraken/huff.rs:261-462`). Codes are canonical, lengths 1..=11, and must
+//! fill the 2048-entry table exactly. Body: code-length table, a LE16 split, then streams A | C | B-reversed (symbol i from i % 3).
 
 use crate::decoder::lz::Msb;
 use crate::decoder::{err, Error};
@@ -18,10 +17,8 @@ fn get_gamma(r: &mut Msb) -> Result<usize, Error> {
     Ok(r.get(2 * (lz + 1)) as usize - 1)
 }
 
-/// An LSB-first reader over `src[start..end)`, forward or (stream B, `BACK`) backward; reads
-/// past its range see zeros. `acc` holds `n` valid bits at the bottom. Every byte the reader
-/// has passed (`next` moved over it) was put into `acc` (zeros past the range included, see
-/// `pad`), so the bits consumed are `8 * passed + 8 * pad - n`.
+/// An LSB-first reader over `src[start..end)`, forward or backward (stream B, `BACK`); reads past the range see zeros. `acc` holds `n`
+/// valid bits at the bottom. Bits consumed = `8 * passed + 8 * pad - n` (`pad` counts zero bytes fed past the range).
 struct LsbReader<'a, const BACK: bool> {
     src: &'a [u8],
     start: usize,
@@ -46,10 +43,8 @@ impl<'a, const BACK: bool> LsbReader<'a, BACK> {
         if BACK { self.next - self.start } else { self.end - self.next }
     }
 
-    /// Top `acc` up to at least 56 bits from the next eight bytes; needs `left() >= 8`.
-    /// Branch-free: it ORs in all eight bytes shifted by `n`. Bits past the `k` bytes it counts
-    /// are the following stream bytes at their final positions, so a later refill ORs the same
-    /// values over them; they are inside the range (`left() >= 8`), as the slow path would see.
+    /// Top `acc` up to at least 56 bits from the next eight bytes; needs `left() >= 8`. Branch-free: ORs in all eight bytes shifted by `n`;
+    /// bits past the counted ones are the following stream bytes at their final positions, so a later refill ORs the same values.
     #[inline(always)]
     fn refill_fast(&mut self) {
         debug_assert!(self.left() >= 8 && self.n < 64);
@@ -198,10 +193,8 @@ pub(crate) fn decode(src: &[u8], out: &mut [u8], lut: &mut [u16; LUT]) -> Result
     streams(src, r.seam() as usize, out, lut)
 }
 
-/// The decoder's table, built for the next `bits` bits (the longest code length), then repeated:
-/// each code fills 2^(bits - len) slots, indexed by the reversed bits; shortest codes first,
-/// symbols of one length in table order. A short-code table is built and read in fewer slots;
-/// with every length scaled by the same 2^(11 - bits), the fill checks agree with 2048 slots.
+/// The decoder's table for the next `bits` bits (longest code length), repeated: each code fills 2^(bits - len) slots indexed by the
+/// reversed bits; shortest first, symbols of one length in table order. Scaling every length by 2^(11 - bits) keeps the fill checks equal to 2048 slots.
 fn build_lut(syms: &[(u8, u8)], lut: &mut [u16; LUT]) -> Result<(), Error> {
     // Stable counting sort by length (lengths are 1..=11, checked by the caller).
     let mut start = [0usize; MAX_LEN as usize + 2];
@@ -219,11 +212,9 @@ fn build_lut(syms: &[(u8, u8)], lut: &mut [u16; LUT]) -> Result<(), Error> {
     let bits = syms.iter().map(|e| u32::from(e.1)).max().unwrap_or(1);
     let size = 1usize << bits;
     let mut slot = 0usize;
-    // A code of length l at reversed index `base` (below 2^l) fills every slot congruent to
-    // `base` mod 2^l. Built by doubling: once all codes up to length `cur` are placed, the
-    // first 2^cur slots are final for them, and copying them up doubles the prefix to the
-    // next length. Slots not yet covered hold copies that a longer code overwrites later
-    // (all are covered when the code is complete, checked below).
+    // A code of length l at reversed index `base` fills every slot congruent to `base` mod 2^l. Built by doubling: once codes up to
+    // length `cur` are placed, the first 2^cur slots are final for them; copying doubles the prefix. Uncovered slots hold copies a longer
+    // code overwrites (all covered when the code is complete, checked below).
     let mut cur = 0u32;
     for &(s, l) in &order[..syms.len()] {
         let l32 = u32::from(l);
@@ -256,10 +247,8 @@ fn build_lut(syms: &[(u8, u8)], lut: &mut [u16; LUT]) -> Result<(), Error> {
 /// The split and the three streams after the table at `start`, decoded into `out`.
 fn streams(src: &[u8], start: usize, out: &mut [u8], lut: &[u16; LUT]) -> Result<(), Error> {
     let (split, a0, mut sa, mut sb, mut sc) = readers(src, start)?;
-    // Fast path: 15 symbols (5 per stream, at most 55 bits each) per refill of all three
-    // streams, while each still has 8 unread bytes in range. Same bits, same order as below.
-    // A refill passes at most 7 bytes, so a stream with `left` bytes stays at 8 or more for
-    // `(left - 1) / 7` refills: the passes are counted ahead and the loop has no range test.
+    // Fast path: 15 symbols (5 per stream, at most 55 bits each) per refill of all three streams while each has 8 unread bytes in range.
+    // A refill passes at most 7 bytes, so a stream with `left` bytes does `(left - 1) / 7` refills: counted ahead, no range test in the loop.
     let mut i = 0usize;
     loop {
         let room = |l: usize| if l >= 8 { (l - 1) / 7 } else { 0 };

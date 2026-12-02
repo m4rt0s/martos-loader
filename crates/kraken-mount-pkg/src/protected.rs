@@ -1,13 +1,10 @@
-//! Protected container entries (`flags1` bit 31): `nptitle.dat` and the two `npbind.dat` files
-//! a package keeps only encrypted in its container.
+//! Protected container entries (`flags1` bit 31): `nptitle.dat` and the two `npbind.dat` files a package keeps only encrypted.
 //!
-//! key/iv = SHA3-256(row || entry key): the first 16 bytes the IV, the last 16 the AES-128 key,
-//! CBC. `row` is the entry's 32-byte table row as stored; the entry key is the passcode-derived
-//! key that `flags2 >> 12` names, tested first against the container's entry-keys slot.
+//! key/iv = SHA3-256(row || entry key): first 16 bytes the IV, last 16 the AES-128 key, CBC. `row` is the entry's 32-byte table row;
+//! the entry key is the passcode-derived key `flags2 >> 12` names, tested first against the container's entry-keys slot.
 //!
-//! Ported from ps5-dump-forge (`crates/ps5-dump-forge-fpkg/src/protected.rs` and the vendored
-//! `ps5upload-fpkg` `crypto.rs`), GPL-3.0-or-later. SHA3-256 and AES-128 are written out here
-//! because the crate takes no dependencies.
+//! Ported from ps5-dump-forge (`ps5-dump-forge-fpkg` protected.rs, `ps5upload-fpkg` crypto.rs), GPL-3.0-or-later.
+//! SHA3-256 and AES-128 are written out here because the crate takes no dependencies.
 
 use alloc::format;
 use alloc::string::String;
@@ -29,9 +26,7 @@ const MAX_SIZE: u64 = 1 << 20;
 /// The entry-keys slot holds keys 0..=6.
 const KEY_COUNT: u32 = 7;
 
-// ponytail: only the debug passcode (what dump-forge and other debug FPKG builders write). A
-// package built with another passcode fails the key check and its protected entries are left
-// out; taking a passcode per package would need a setting.
+// ponytail: only the debug passcode; a package built with another fails the key check and its protected entries are left out.
 const DEBUG_PASSCODE: &str = "00000000000000000000000000000000";
 
 /// The plaintext of protected entry `e` (debug passcode), or why it can't be had.
@@ -310,9 +305,8 @@ mod tests {
         assert_eq!(blk.to_vec(), unhex("00112233445566778899aabbccddeeff"));
     }
 
-    // Vector from dump-forge's own `derive_pfs_key` / `encrypt_entry` (ps5upload-fpkg 7.0.22):
-    // content id UP0000-PPSA01234_00-TESTGAME00000000, debug passcode, key 3, a 0x0402 row,
-    // plaintext (i * 7 + 1) for i in 0..50, padded to 64 bytes.
+    // Vector from dump-forge's `derive_pfs_key` / `encrypt_entry` (ps5upload-fpkg 7.0.22): content id UP0000-PPSA01234_00-TESTGAME00000000,
+    // debug passcode, key 3, a 0x0402 row, plaintext (i * 7 + 1) for i in 0..50, padded to 64 bytes.
     const CONTENT_ID: &str = "UP0000-PPSA01234_00-TESTGAME00000000";
     const KEY3: &str = "be99fab1eb4d7b1ab6e7e30c5d18fedd8b5a157303e0330717341aa845dd9a08";
     const CHECK3: &str = "6fefce37aa9d4766c9cfe4ced2a8cda7daf9dc6b97bd259e29745b60c138c155";

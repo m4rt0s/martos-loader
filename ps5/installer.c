@@ -123,13 +123,10 @@ static creds creds_acquire(char *note, size_t len) {
     saved.authid = kernel_get_ucred_authid(pid);
     saved.have_caps = kernel_get_ucred_caps(pid, saved.caps) == 0;
     saved.have_attrs = kernel_get_ucred_attrs(pid, saved.attrs) == 0;
-    /* Swapped only when the old value was read (0: the read failed), so creds_release can put it
-     * back: never left at SYSTEM for the rest of the run. */
+    /* Each value is changed only when its old one was read, so creds_release can put it back. */
     if (saved.authid == 0) note_add(note, len, "can't read the authid (not swapped); ");
     else if (kernel_set_ucred_authid(pid, SYSTEM_INSTALL_AUTHID) != 0)
         note_add(note, len, "can't swap the authid; ");
-    /* Raised only when the old value was read, so creds_release can put it back: never left at
-     * 0xff for the rest of the run. */
     uint8_t caps[16];
     memset(caps, 0xff, sizeof(caps));
     if (!saved.have_caps) note_add(note, len, "can't read the capabilities (not raised); ");
@@ -213,13 +210,11 @@ int km_pkg_install(const char *url, const char *name, char content_id[48], int *
     return -1;
 }
 
-/* The calls below run as the installer's credentials too (SMP runs every AppInstUtil call with one
- * fixed elevated authid). ponytail: a credential problem here is not reported (the native rc
- * is); km_pkg_install's note shows the same swap failing. */
+/* The calls below run with the installer's credentials too (as SMP). ponytail: a credential
+ * problem is not reported here; km_pkg_install's note shows the same swap failing. */
 
-/* The once-only Initialize of km_pkg_install, for a status or DLC check that runs before the first
- * install (SMP initializes before any call). Under `lock`, with the credentials swapped. A failure
- * is not reported here (the call's own rc is) and is tried again next time. */
+/* km_pkg_install's once-only Initialize, for a status check before the first install. Under `lock`,
+ * credentials swapped; a failure is retried next time (the call's own rc reports it). */
 static void init_once(void) {
     if (!initialized && sceAppInstUtilInitialize() == 0) initialized = 1;
 }

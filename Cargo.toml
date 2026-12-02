@@ -8,8 +8,11 @@ license = "GPL-3.0-or-later"
 members = [".", "crates/kraken-mount-pkg"]
 
 [features]
-# Stage 2 of ps5/build.sh: embeds stage 1 (env KRAKEN_SELF_ELF) to save it as the tile's copy.
+# Stage 2 of ps5/build.sh: embeds stage 1 (env KRAKEN_SELF_ELF) and the bundled assets, saves them and
+# hands over to stage 1.
 self-copy = []
+# Both stages of ps5/build.sh: the page embedded gzipped (env KRAKEN_UI_GZ) and served so.
+ui-gz = []
 
 [dependencies]
 kraken-mount-pkg = { path = "crates/kraken-mount-pkg" }
