@@ -16,10 +16,12 @@ mod cache;
 mod config;
 mod crash;
 mod fan;
+mod files;
 mod launch;
 mod net;
 mod register;
 mod scan;
+mod shutdown;
 mod storage;
 mod update;
 mod web;
@@ -31,7 +33,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// Failed games: the inputs_key and when it failed; retried after RETRY_FAILED or when the key changes.
+type Failed = HashMap<PathBuf, (String, Instant)>;
+const RETRY_FAILED: Duration = Duration::from_secs(600);
 use web::State;
 
 pub const DATA_DIR: &str = "/data/krakenmount";
@@ -182,11 +188,11 @@ fn relink_moved(s: &Settings, src: &Source, from: &std::path::Path) -> std::io::
     Ok(())
 }
 
-/// One game of the scan: check, build, register, status. A failed game is retried only when
-/// its inputs_key changes or a rebuild is forced.
+/// One game of the scan: check, build, register, status. A failed game is retried after
+/// RETRY_FAILED, when its inputs_key changes, or when a rebuild is forced.
 /// `staged` collects the titles waiting for the pass's `install_staged`.
 fn process(
-    state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut HashMap<PathBuf, String>,
+    state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut Failed,
     staged: &mut Vec<Source>,
 ) {
     let tid = &src.title_id;
@@ -196,6 +202,10 @@ fn process(
         return;
     }
     let forced = state.forced.lock().unwrap().remove(tid);
+    if forced {
+        // A forced rebuild that fails again is reported again (toast).
+        failed.remove(&src.path);
+    }
     if src.kind != Kind::Installed {
         // Kraken may mount it now: a later install of it gets its stack checked again.
         NO_OLD_MOUNT.lock().unwrap().retain(|t| t != tid);
@@ -216,7 +226,7 @@ fn process(
             Err(e) => Fresh::Stale(format!("relink failed: {e}")),
         };
     }
-    let r = if !forced && failed.get(&src.path).is_some_and(|k| *k == inputs_key(src, s)) {
+    let r = if !forced && failed.get(&src.path).is_some_and(|(k, at)| at.elapsed() < RETRY_FAILED && *k == inputs_key(src, s)) {
         state.update(&src.path, |g| g.status = "error");
         return;
     } else if !forced && matches!(fresh, Fresh::Fresh) && registered.contains(tid) && src.kind == Kind::Installed {
@@ -248,7 +258,9 @@ fn process(
             state.update(&src.path, |g| g.status = "checking");
             staged.push(src.clone());
         }
-        r => finish(state, s, src, registered, failed, r.map(|reg| reg == Reg::New), true),
+        r => {
+            finish(state, s, src, registered, failed, r.map(|reg| reg == Reg::New), true);
+        }
     }
 }
 
@@ -274,14 +286,7 @@ fn remember_old_source(tid: &str) {
 /// The top mount at /system_ex/app/<TID> as (fstype, source without "<above>:"); None when
 /// nothing is mounted on that exact path.
 fn top_at(dst: &str) -> std::io::Result<Option<(String, String)>> {
-    let c = std::ffi::CString::new(dst).map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))?;
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    let (on, fstype, from) = (launch::c_field(&st.f_mntonname), launch::c_field(&st.f_fstypename), launch::c_field(&st.f_mntfromname));
-    let from = from.strip_prefix("<above>:").unwrap_or(&from).to_string();
-    Ok((on == dst).then_some((fstype, from)))
+    Ok(register::mount_source(dst)?.map(|m| (m.fstype, m.from)))
 }
 
 /// Whether a mount (`fstype` of `from`) is one Kraken Mount made for `tid`: a nullfs/unionfs of its
@@ -291,7 +296,7 @@ fn top_at(dst: &str) -> std::io::Result<Option<(String, String)>> {
 /// ponytail: path rules, not a record of what register mounted; a scan root holding a "user/app"
 /// tree is not a supported layout.
 fn ours(fstype: &str, from: &str, tid: &str, roots: &[String]) -> bool {
-    if !matches!(fstype, "nullfs" | "unionfs") || from.contains("/user/app/") {
+    if !register::controlled(fstype, from) {
         return false;
     }
     let from = std::path::Path::new(from);
@@ -310,6 +315,7 @@ fn drop_old_mount(s: &Settings, tid: &str) {
     let dst = format!("/system_ex/app/{tid}");
     let mut roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
     roots.extend(OLD_SOURCES.lock().unwrap().iter().filter(|(t, _)| t == tid).map(|(_, d)| d.clone()));
+    let _stack = register::lock_stacks();
     for _ in 0..4 {
         match top_at(&dst) {
             Ok(Some((fstype, from))) if ours(&fstype, &from, tid, &roots) => {
@@ -341,7 +347,7 @@ fn drop_old_mount(s: &Settings, tid: &str) {
 /// what `process` gives a title registered on its own (status, toast, or the error).
 fn install_staged(
     state: &State, s: &Settings, staged: &mut Vec<Source>, registered: &mut HashSet<String>,
-    failed: &mut HashMap<PathBuf, String>,
+    failed: &mut Failed,
 ) {
     if staged.is_empty() && !register::tile_staged() {
         return;
@@ -360,14 +366,15 @@ fn install_staged(
     }
     DEFERRED_LOGGED.store(false, Ordering::SeqCst);
     let r = register::install_all(&tids);
-    let one = tids.len() == 1;
+    let (one, mut report) = (tids.len() == 1, false);
     for src in staged.drain(..) {
         let r = r.as_ref().map(|_| true).map_err(|e| std::io::Error::new(e.kind(), e.to_string()));
-        finish(state, s, &src, registered, failed, r, one);
+        report |= finish(state, s, &src, registered, failed, r, one);
     }
     // One toast for a batch: the console shows queued toasts one by one and the PS button opens
     // the one on screen, so a toast per game (32 at once on a rebuild of all) blocked leaving a game.
-    if tids.len() > 1 {
+    // A batch failing again on the same inputs (RETRY_FAILED) is not toasted again.
+    if tids.len() > 1 && report {
         let l = i18n::lang();
         toast(s, &if r.is_ok() { i18n::registered_many(l, tids.len()) } else { i18n::failed_many(l, tids.len()) });
     }
@@ -387,10 +394,12 @@ fn mark_ready(state: &State, src: &Source) {
 }
 
 /// Status, toast (`notify`) and failure record of a processed title. Ok(true): registered now.
+/// A failure toasts only the first time for its inputs_key (a RETRY_FAILED retry logs only).
+/// Returns false for such a repeated failure (install_staged's batch toast).
 fn finish(
-    state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut HashMap<PathBuf, String>,
+    state: &State, s: &Settings, src: &Source, registered: &mut HashSet<String>, failed: &mut Failed,
     r: std::io::Result<bool>, notify: bool,
-) {
+) -> bool {
     let tid = &src.title_id;
     let (size, built) = (cache::size(tid), cache::built_at(tid));
     match r {
@@ -404,17 +413,26 @@ fn finish(
             if new && notify {
                 toast(s, &i18n::registered(i18n::lang(), &src.title_name));
             }
+            true
+        }
+        // Refused by rest mode (a pass that raced the sleep): no failure memo, the pass after wake retries.
+        Err(e) if shutdown::sleeping() => {
+            log!("{tid} ({}): {e}", src.path.display());
+            false
         }
         Err(e) => {
             let e = format!("{tid} ({}): {e}", src.path.display());
             log!("{e}");
-            failed.insert(src.path.clone(), inputs_key(src, s));
+            let key = inputs_key(src, s);
+            let first = failed.get(&src.path).is_none_or(|(k, _)| *k != key);
+            failed.insert(src.path.clone(), (key, Instant::now()));
             state.update(&src.path, |g| {
                 (g.status, g.error, g.cache_size, g.cache_built) = ("error", Some(e.clone()), size, built);
             });
-            if notify {
+            if notify && first {
                 toast(s, &i18n::failed(i18n::lang(), &src.title_name));
             }
+            first
         }
     }
 }
@@ -672,6 +690,10 @@ fn install_bundled_ampr() {
 pub(crate) fn get_retry(prefix: &str, url: &str, max: usize, attempts: u32) -> Result<Vec<u8>, String> {
     let mut last = String::new();
     for n in 1..=attempts {
+        // No network use in rest mode (ng update, self-update check): it waits for the wake.
+        while shutdown::sleeping() {
+            std::thread::sleep(Duration::from_secs(1));
+        }
         match net::https_get(url, max) {
             Ok(b) => return Ok(b),
             Err(e) => {
@@ -960,7 +982,7 @@ fn main() {
     }
     let s = config::load();
     sys::LOG_FILE.store(s.log, Ordering::Relaxed);
-    let Some(listener) = web::take_port() else {
+    let Some(listener) = web::take_port(&s.web_ui) else {
         toast(&s, &i18n::port_busy(i18n::lang(), web::PORT));
         return;
     };
@@ -989,6 +1011,12 @@ fn main() {
     wait_ready(&state);
     // After wait_ready: ShadowMount+ writes the same fan byte.
     fan::ready(&state);
+    // Before the watcher and the first pass: doubled layers of ours at /system_ex/app/<TID> (an earlier copy).
+    {
+        let s = state.settings.lock().unwrap().clone();
+        let roots = if s.scan_paths.is_empty() { storage::default_scan_roots() } else { s.scan_paths.clone() };
+        register::reset_duplicate_layers(|tid, fstype, from| ours(fstype, from, tid, &roots));
+    }
     let (titles, running) = (state.titles.clone(), state.running.clone());
     // Built caches are launchable before the first scan ends: watch them from the start.
     for e in std::fs::read_dir(cache::CACHES).into_iter().flatten().flatten() {
@@ -1010,7 +1038,18 @@ fn main() {
     // Auto-remove timers start only after the first full pass: a drive not mounted yet at start
     // looks like a missing source until then (the delay covers the rest).
     let (mut timers, mut full_pass, t0) = (MissingTimers::default(), false, std::time::Instant::now());
+    shutdown::spawn(state.clone());
     loop {
+        // Console shutting down (shutdown::release_all): nothing is scanned or mounted again.
+        if shutdown::stopping() {
+            // Rest mode: missing timers restart at wake, so a drive slow to come back keeps its tiles.
+            if shutdown::sleeping() {
+                timers.since.clear();
+            }
+            state.busy.store(false, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        }
         // A game runs: nothing that could touch its app0 or /system_ex mount. Rescan, rebuild
         // and purge requests stay queued (forced / purge) for after it exits. A running homebrew
         // does not pause the loop (game_running); process() skips its title, purge waits.
@@ -1030,7 +1069,8 @@ fn main() {
         // Held to the end of the pass (dropped at `continue` and before the wait): /api/delete waits on it.
         let work = state.work.lock().unwrap();
         // A self-update is under way: the new copy quits this one soon, not in the middle of a build.
-        if update::holding() {
+        // Stopping: release_all may have waited for this lock; the loop's top check takes over.
+        if update::holding() || shutdown::stopping() {
             drop(work);
             state.busy.store(false, Ordering::SeqCst);
             std::thread::sleep(Duration::from_secs(1));
@@ -1049,9 +1089,9 @@ fn main() {
         fan::sync(&state);
         state.busy.store(true, Ordering::SeqCst);
         let roots = storage::scan_roots(&s.scan_paths);
-        let r = scan::scan(&roots, &s.exclude, &s.include, s.backports, s.stability_wait_secs, install::busy_tid().as_deref(), &|t| s.ng_installed(t));
+        let r = scan::scan(&roots, &s.exclude, &s.include, s.backports, s.stability_wait_secs, s.scan_depth, install::busy_tid().as_deref(), &|t| s.ng_installed(t));
         let scan_ms = pass.elapsed().as_millis();
-        if state.game_running() {
+        if state.game_running() || shutdown::stopping() {
             continue;
         }
         // Purge after the scan, so `keep` is this scan's library and every kept title rebuilds below.
@@ -1091,6 +1131,7 @@ fn main() {
         // A source still being copied stays registered (skipped this pass, not gone).
         registered.retain(|t| r.games.iter().any(|g| &g.title_id == t)
             || r.unstable.iter().any(|(_, u)| u.as_ref() == Some(t)));
+        failed.retain(|p, _| r.games.iter().any(|g| &g.path == p));
         // Built caches are overlaid at launch from the start, not only once the scan reaches them.
         state.titles.lock().unwrap().extend(
             r.games.iter().filter(|g| cache::built_at(&g.title_id).is_some()).map(|g| g.title_id.clone()),
@@ -1103,6 +1144,10 @@ fn main() {
                 full = false;
                 break;
             }
+            // Checked per title; a build already under way cannot mount after release_all (register refuses).
+            if shutdown::stopping() {
+                break;
+            }
             // Excluded since this pass loaded the settings (/api/v1/manual/remove, uninstall).
             // ponytail: a title staged before the change is still installed by install_staged below.
             let out = {
@@ -1113,6 +1158,9 @@ fn main() {
                 continue;
             }
             process(&state, &s, src, &mut registered, &mut failed, &mut staged);
+        }
+        if shutdown::stopping() {
+            continue;
         }
         // Not once a game has started (nothing registers while a game runs): the staged titles are
         // not in `registered`, so the pass after the game exits stages them again and installs them.

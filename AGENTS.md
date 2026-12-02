@@ -43,10 +43,12 @@ sandbox. Web UI on port 8097 (opened from the "Kraken Mount" home-screen tile).
 | `src/launch.rs` | launch watcher: the fakelib overlay, writable `/app0`, `/app0/kraken` |
 | `src/launch/nsfs.rs` | NSFS redirects of an installed game's backport loose files into the sandbox /app0 |
 | `src/web.rs`, `src/ui.html` | HTTP server and the single-file UI |
+| `src/files.rs` | Files tab: browse, mkdir, copy/move/unpack/delete jobs, refusals |
 | `src/sys.rs` | log, toasts, mount syscalls, kstuff probe |
 | `src/net.rs` | HTTPS GET over the console's sceHttp/sceSsl (ampr-emu-ng auto-update, self-update) |
+| `src/shutdown.rs` | console shutdown and rest-mode watch, release_all (title stacks, then images; also the UI's Stop) |
 | `src/update.rs` | self-update: latest Kraken Mount release checked at start, `/api/self_update` sends it to elfldr |
-| `src/i18n.rs` | toast texts in the console language (the UI's 11 languages) |
+| `src/i18n.rs` | toast texts in the console language (27 languages; the UI has 11) |
 | `crates/kraken-mount-pkg` | FPKG reader and its Kraken decoder (`decoder` module) |
 | `ps5/` | Docker build, linker, C shims (`compat.c` holds PS5 libc adapters, `appdb.c` writes app.db through the SQLite amalgamation the Dockerfile fetches) |
 | `ps5/installer.c` | `sceAppInstUtilInstallByPackage` with the creds swap (port of dump-forge `forge_pkg_install`), status, cancel, one AppInstUtil lock |

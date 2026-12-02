@@ -8,6 +8,7 @@
 mod probe;
 
 pub use probe::Probe;
+pub(crate) use probe::open;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
@@ -231,10 +232,13 @@ pub fn ensure(image: &Path, p: &Probe) -> io::Result<PathBuf> {
     if let Err(e) = &r {
         // What the failed attempt left (the container of a `.ffpfsc`) is released now, not by
         // release_unused: the error keeps no mount.
-        if let Err(r) = release_tree(&mount_point(image), &[]) {
+        if let Err(r) = release_now(&mount_point(image)) {
             log!("{}: release: {r}", image.display());
         }
-        failed.insert(key, (Instant::now(), e.kind(), e.to_string()));
+        // A mount deferred by a pending detach (WouldBlock) is tried again next pass.
+        if e.kind() != ErrorKind::WouldBlock {
+            failed.insert(key, (Instant::now(), e.kind(), e.to_string()));
+        }
     }
     r
 }
@@ -254,7 +258,7 @@ fn ensure_mounted(image: &Path, p: &Probe) -> io::Result<PathBuf> {
         None => (mp, fs),
     };
     let dir = if p.game.is_empty() { mp.clone() } else { mp.join(&p.game) };
-    if dir.join("eboot.bin").is_file() && dir.join("sce_sys/param.json").is_file() {
+    if crate::scan::is_game_dir(&dir) {
         return Ok(dir);
     }
     // The reader and the mounted filesystem disagree: nothing of it is kept (ensure releases it).
@@ -265,20 +269,29 @@ fn ensure_mounted(image: &Path, p: &Probe) -> io::Result<PathBuf> {
 fn mount_as(image: &Path, fs: Fs) -> io::Result<PathBuf> {
     let size = fs::metadata(image)?.len();
     let mp = mount_point(image);
-    match mounted_at(&mp) {
-        Ok(Some((_, from))) if from.starts_with("/dev/lvd") && recorded(&mp).is_some_and(|(_, i)| i == image) => {}
-        Ok(None) => mount(image, fs, size, &mp)?,
+    let dead = match mounted_at(&mp) {
+        // Ours and its root readable (SMP: src/sm_image.c:720, a statfs alone may answer from memory).
+        Ok(Some((_, from))) if from.starts_with("/dev/lvd") && recorded(&mp).is_some_and(|(_, i)| i == image) => match fs::read_dir(&mp) {
+            Ok(_) => return Ok(mp),
+            Err(e) => e,
+        },
+        Ok(None) => {
+            mount(image, fs, size, &mp)?;
+            return Ok(mp);
+        }
         Ok(Some((fstype, from))) => {
             log!("{}: {} is a {fstype} of {from}, not ours; releasing it", image.display(), mp.display());
             release(&mp)?;
             mount(image, fs, size, &mp)?;
+            return Ok(mp);
         }
-        Err(e) => {
-            log!("{}: {}: {e}; releasing the dead mount", image.display(), mp.display());
-            release_tree(&mp, &[])?;
-            mount(image, fs, size, &mp)?;
-        }
-    }
+        Err(e) => e,
+    };
+    // A dead mount (drive gone, back after rest mode) is released with its titles and mounted again
+    // in this pass; a failure is WouldBlock so ensure tries again next pass, not after RETRY_FAILED.
+    log!("{}: {}: {dead}; releasing the dead mount", image.display(), mp.display());
+    release_now(&mp).and_then(|()| mount(image, fs, size, &mp))
+        .map_err(|e| Error::new(ErrorKind::WouldBlock, format!("{}: dead mount ({dead}): {e}", mp.display())))?;
     Ok(mp)
 }
 
@@ -298,18 +311,18 @@ fn profile(image: &Path, fs: Fs) -> Profile {
     let nested = fs == Fs::Pfsc || inner;
     let optimized_source = image.starts_with("/data") || image.starts_with("/user");
     let legacy = nested || !optimized_source;
-    // SMP get_lvd_sector_size: a backing filesystem block smaller than the default is used.
-    let default_sector = if fs == Fs::Exfat { 512 } else { 4096 };
+    // SMP get_lvd_sector_size: the image's `image_sector` setting, else the default; a backing
+    // filesystem block smaller than that is used.
+    let default_sector = image.file_name().map(|n| n.to_string_lossy()).and_then(|name| {
+        crate::config::load().image_sector.iter().find_map(|r| {
+            let (n, s) = r.rsplit_once(':')?;
+            if n.eq_ignore_ascii_case(&name) { s.parse().ok() } else { None }
+        })
+    }).unwrap_or(if fs == Fs::Exfat { 512 } else { 4096 });
     let sector = if nested {
         default_sector
     } else {
-        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-        let bsize = match c_path(image) {
-            Ok(c) if unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0 => {
-                if st.f_bsize != 0 { st.f_bsize as u64 } else { st.f_iosize as u64 }
-            }
-            _ => 0,
-        };
+        let bsize = block_size(image);
         if bsize == 0 || bsize >= default_sector as u64 { default_sector } else { bsize as u32 }
     };
     let secondary = if (legacy && fs != Fs::Exfat) || SECONDARY_UNIT % sector != 0 { sector } else { SECONDARY_UNIT };
@@ -327,6 +340,17 @@ fn profile(image: &Path, fs: Fs) -> Profile {
         flags: if legacy_ufs { LVD_FLAGS_DD_RO } else { LVD_FLAGS_SINGLE_RO },
         image_type,
         mnt_flags: libc::MNT_RDONLY as i32 | if legacy_ufs { MNT_NOATIME } else { 0 },
+    }
+}
+
+/// statfs block size of the filesystem holding `p` (`f_bsize`, else `f_iosize`); 0 when unknown.
+fn block_size(p: &Path) -> u64 {
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    match c_path(p) {
+        Ok(c) if unsafe { libc::statfs(c.as_ptr(), &mut st) } == 0 => {
+            if st.f_bsize != 0 { st.f_bsize as u64 } else { st.f_iosize as u64 }
+        }
+        _ => 0,
     }
 }
 
@@ -371,7 +395,102 @@ fn detach(unit: i32) -> io::Result<()> {
     if rc != 0 { Err(e) } else { Ok(()) }
 }
 
+/// (st_dev, st_ino, st_rdev) of /dev/lvd<unit>, None when there is no such node.
+type NodeId = (u64, u64, u64);
+fn node_id(unit: i32) -> Option<NodeId> {
+    fs::metadata(format!("/dev/lvd{unit}")).ok().map(|m| (m.dev(), m.ino(), m.rdev()))
+}
+
+/// Units whose detach failed: (unit, image, node identity read while it was ours, tries). Retried
+/// by release_unused each pass, MAX_DETACH_TRIES at most; a new mount of that image waits (SMP's
+/// ATTACHED_DEVICE_DETACH_REQUESTED). In memory only: a payload restart forgets them (leaked).
+static PENDING: Mutex<Vec<(i32, PathBuf, NodeId, u32)>> = Mutex::new(Vec::new());
+const MAX_DETACH_TRIES: u32 = 30;
+
+/// One detach of `unit` whose node was `node` while ours (SMP detach_target_is_released_or_reused).
+/// Ok: detached, or no longer ours (node gone or replaced, or a mount uses it: another image's or
+/// the system's), so nothing to detach. Err: try again later; an unreadable mount table is one.
+fn detach_checked(unit: i32, node: NodeId) -> io::Result<()> {
+    if node_id(unit) != Some(node) {
+        return Ok(());
+    }
+    let dev = format!("/dev/lvd{unit}");
+    let table = crate::web::mount_table()?;
+    if let Some((on, ..)) = table.iter().find(|(_, from, _)| *from == dev) {
+        log!("{dev}: mounted on {on}, not ours: not detached");
+        return Ok(());
+    }
+    match detach(unit) {
+        // ENXIO/ENOENT/EINVAL: the unit is already gone.
+        Err(e) if !matches!(e.raw_os_error(), Some(libc::ENXIO | libc::ENOENT | libc::EINVAL)) => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Detaches `unit` of `image` (`node`: read while it was ours); a failure goes to PENDING.
+fn release_unit(unit: i32, node: Option<NodeId>, image: &Path) {
+    let Some(node) = node else {
+        log!("{}: /dev/lvd{unit} has no device node; not detached", image.display());
+        return;
+    };
+    if let Err(e) = detach_checked(unit, node) {
+        log!("{}: detach /dev/lvd{unit}: {e}; retried next pass", image.display());
+        let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+        pending.retain(|p| p.0 != unit);
+        pending.push((unit, image.to_path_buf(), node, 1));
+    }
+}
+
+/// Retries the PENDING detaches (release_unused, every pass).
+fn retry_pending() {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).retain_mut(|(unit, image, node, tries)| {
+        match detach_checked(*unit, *node) {
+            Ok(()) => {
+                log!("{}: /dev/lvd{unit} released after {tries} failed detach(es)", image.display());
+                false
+            }
+            Err(e) if *tries >= MAX_DETACH_TRIES => {
+                log!("{}: detach /dev/lvd{unit}: {e}; giving up after {tries} tries, attached until reboot", image.display());
+                false
+            }
+            Err(_) => {
+                *tries += 1;
+                true
+            }
+        }
+    });
+}
+
+/// Logs what keeps `mp` busy (SMP sm_mount_diag collect_mount_dependencies): the mounts made from
+/// it or under it (/system_ex/app/<TID> stacks, inner images). None: an open file (a running game).
+fn log_holders(mp: &Path) {
+    let fspath = mp.to_string_lossy();
+    let prefix = format!("{fspath}/");
+    let table = match crate::web::mount_table() {
+        Ok(t) => t,
+        Err(e) => return log!("{fspath}: busy; getfsstat: {e}"),
+    };
+    let mut n = 0;
+    for (on, from, _) in &table {
+        let src = from.strip_prefix("<above>:").unwrap_or(from);
+        if *on != fspath && (src == fspath || src.starts_with(&prefix) || on.starts_with(&prefix)) {
+            log!("{fspath}: busy, held by {on} (from {from})");
+            n += 1;
+        }
+    }
+    if n == 0 {
+        log!("{fspath}: busy, no mount on it: an open file holds it");
+    }
+}
+
 fn mount(image: &Path, fs: Fs, size: u64, mp: &Path) -> io::Result<()> {
+    // After release_all (Stop, shutdown) a scan pass still running mounts nothing again.
+    if crate::shutdown::stopping() {
+        return Err(Error::new(ErrorKind::WouldBlock, format!("{}: stopping or rest mode; not mounted", image.display())));
+    }
+    if let Some((unit, ..)) = PENDING.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|p| p.1 == image) {
+        return Err(Error::new(ErrorKind::WouldBlock, format!("{}: /dev/lvd{unit} of its last mount still pending detach; mount deferred", image.display())));
+    }
     fs::create_dir_all(mp)?;
     fs::create_dir_all(STATE_DIR)?;
     let p = profile(image, fs);
@@ -386,17 +505,23 @@ fn mount(image: &Path, fs: Fs, size: u64, mp: &Path) -> io::Result<()> {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let fail = |e: Error| {
-        if let Err(d) = detach(unit) {
-            log!("{}: detach {dev}: {d}", image.display());
+    if !node {
+        // Attached a moment ago, so ours even without a node to check.
+        if let Err(e) = detach(unit) {
+            log!("{}: detach {dev} (no node): {e}; attached until reboot", image.display());
         }
+        return Err(Error::new(ErrorKind::TimedOut, format!("{dev} did not appear")));
+    }
+    let fail = |e: Error| {
+        release_unit(unit, node_id(unit), image);
         e
     };
-    if !node {
-        return Err(fail(Error::new(ErrorKind::TimedOut, format!("{dev} did not appear"))));
+    // Stop or shutdown began during the node wait: release_all may already have listed the mounts.
+    if crate::shutdown::stopping() {
+        return Err(fail(Error::new(ErrorKind::WouldBlock, format!("{}: stopping or rest mode; not mounted", image.display()))));
     }
     let fspath = mp.to_string_lossy();
-    // SMP perform_image_nmount iov_ufs / iov_exfat / iov_pfs / iov_nested_pfs (without errmsg/force).
+    // SMP perform_image_nmount iov_ufs / iov_exfat / iov_pfs / iov_nested_pfs (without force).
     // The nested PFS profile differs only in `disc` (selector bit 0x40: 0 for both 0x02 and 0x82).
     let opts: Vec<(&str, Option<&str>)> = match fs {
         Fs::Ufs => vec![
@@ -418,12 +543,31 @@ fn mount(image: &Path, fs: Fs, size: u64, mp: &Path) -> io::Result<()> {
     if let Err(e) = crate::sys::nmount_opt(&opts, p.mnt_flags) {
         return Err(fail(Error::new(e.kind(), format!("nmount {} {dev} -> {fspath}: {e}", fs.fstype()))));
     }
+    // Unmounts the new mount, then detaches. A failed unmount keeps the unit attached with a state
+    // file, so a later release (release_unused, ensure) retries it.
+    let undo = |e: Error| {
+        if let Err(u) = crate::sys::unmount(&fspath, 0) {
+            log!("{}: unmount {fspath}: {u}; kept for a later release", image.display());
+            if let Err(w) = fs::write(state_file(mp), format!("{unit}\n{}", image.display())) {
+                log!("{}: state {}: {w}", image.display(), state_file(mp).display());
+            }
+            return e;
+        }
+        fail(e)
+    };
     match mounted_at(mp) {
         Ok(Some((_, from))) if from == dev => {}
         other => {
-            let _ = crate::sys::unmount(&fspath, 0);
-            return Err(fail(Error::other(format!("{fspath}: not the expected mount of {dev}: {other:?}"))));
+            let e = Error::other(format!("{fspath}: not the expected mount of {dev}: {other:?}"));
+            return Err(undo(e));
         }
+    }
+    // SMP validate_mounted_image: a filesystem block below the LVD sector cannot work.
+    let bsize = block_size(mp);
+    if bsize != 0 && bsize < p.sector as u64 {
+        let name = image.file_name().unwrap_or_default().to_string_lossy();
+        return Err(undo(Error::new(ErrorKind::InvalidData, format!(
+            "{fspath}: filesystem block {bsize} is below the LVD sector {}: not mounted (config.toml: image_sector = [\"{name}:{bsize}\"])", p.sector))));
     }
     fs::write(state_file(mp), format!("{unit}\n{}", image.display()))?;
     log!("{}: mounted {dev} on {fspath} ({}, read-only, lvd type {} sector {} unit {:#x}{}{})",
@@ -433,31 +577,48 @@ fn mount(image: &Path, fs: Fs, size: u64, mp: &Path) -> io::Result<()> {
 }
 
 /// Unmounts `mp` (never MNT_FORCE: EBUSY = a title, a running game or an inner image still uses
-/// it), detaches its LVD unit and forgets it. The unit is the live mount's /dev/lvdN, or the recorded
-/// one for a dead mount (still in the table, so attached this boot). Nothing mounted at `mp`: the
-/// record may be from before a reboot, its unit now another image's or the system's: not detached.
-/// ponytail: a unit whose mount went without its detach (a failed detach, the payload killed in
+/// it; what holds it is logged), detaches its LVD unit and forgets it. The unit is the live mount's
+/// /dev/lvdN, or for a dead mount the recorded one when the mount table still lists `mp` from it
+/// (attached this boot, ours). Nothing mounted at `mp`: the record may be from before a reboot, its
+/// unit now another image's or the system's: not detached. A failed detach is retried by later passes
+/// (`retry_pending`). ponytail: a unit whose mount went without its detach (the payload killed in
 /// between, an unmount from elsewhere) stays attached until reboot: its number alone cannot tell.
 pub fn release(mp: &Path) -> io::Result<()> {
+    let fspath = mp.to_string_lossy();
     let unit = match mounted_at(mp) {
         Ok(Some((_, from))) => from.strip_prefix("/dev/lvd").and_then(|u| u.parse().ok()),
         Ok(None) => None,
-        Err(_) => recorded(mp).map(|(u, _)| u),
+        Err(_) => recorded(mp).and_then(|(u, _)| {
+            let dev = format!("/dev/lvd{u}");
+            match crate::web::mount_table() {
+                Ok(t) if t.iter().any(|(on, from, _)| *on == fspath && *from == dev) => Some(u),
+                Ok(_) => {
+                    log!("{fspath}: dead mount not listed from {dev}; not detached");
+                    None
+                }
+                Err(e) => {
+                    log!("{fspath}: getfsstat: {e}; {dev} not detached");
+                    None
+                }
+            }
+        }),
     };
-    let fspath = mp.to_string_lossy();
+    // Read while the unit is still ours: a later retry detaches only this node.
+    let node = unit.and_then(node_id);
+    let image = recorded(mp).map_or_else(|| mp.to_path_buf(), |(_, i)| i);
     match crate::sys::unmount(&fspath, 0) {
         Ok(()) => {}
         // EINVAL: nothing mounted there; ENOENT: no such dir.
         Err(e) if matches!(e.raw_os_error(), Some(libc::EINVAL | libc::ENOENT)) => {}
-        Err(e) => return Err(Error::new(e.kind(), format!("unmount {fspath}: {e}"))),
+        Err(e) => {
+            if e.raw_os_error() == Some(libc::EBUSY) {
+                log_holders(mp);
+            }
+            return Err(Error::new(e.kind(), format!("unmount {fspath}: {e}")));
+        }
     }
     if let Some(unit) = unit {
-        // ENXIO/ENOENT/EINVAL: the unit is already gone.
-        if let Err(e) = detach(unit) {
-            if !matches!(e.raw_os_error(), Some(libc::ENXIO | libc::ENOENT | libc::EINVAL)) {
-                log!("{fspath}: detach /dev/lvd{unit}: {e}");
-            }
-        }
+        release_unit(unit, node, &image);
     }
     let _ = fs::remove_file(state_file(mp));
     let _ = fs::remove_dir(mp);
@@ -497,11 +658,13 @@ pub fn release_tree(mp: &Path, table: &[(String, String, u64)]) -> io::Result<()
     release(mp)
 }
 
-/// After a scan: releases every image mount not in `keep` (its image is gone, moved, or no longer
-/// a source), with what is on top of it. A failure (busy) is logged and retried next pass. A mount
+/// After a scan: retries the pending detaches, then releases every image mount not in `keep` (its
+/// image is gone, moved, or no longer a source), with what is on top of it. A failure (busy) is
+/// logged and retried next pass. A mount
 /// under a `running` title's /system_ex/app stack (or holding such an inner image) is left alone:
 /// a running homebrew's title is never touched.
 pub fn release_unused(keep: &HashSet<PathBuf>, running: &[String]) {
+    retry_pending();
     let all = mounts();
     // A kept inner image keeps its container (a game folder with a scan error names only the inner).
     let mut keep = keep.clone();
@@ -524,6 +687,22 @@ pub fn release_unused(keep: &HashSet<PathBuf>, running: &[String]) {
             return;
         }
     };
+    for mp in unused {
+        // Already gone as the inner image of a container released before it.
+        if !state_file(&mp).exists() {
+            continue;
+        }
+        if held(&table, &all, &mp, running) {
+            continue;
+        }
+        if let Err(e) = release_tree(&mp, &table) {
+            log!("{}: release: {e}", mp.display());
+        }
+    }
+}
+
+/// Whether a `running` title's /system_ex/app stack sits on `mp` or on an image mounted from inside it.
+fn held(table: &[(String, String, u64)], all: &[(PathBuf, PathBuf)], mp: &Path, running: &[String]) -> bool {
     let runs_on = |mp: &Path| {
         let prefix = format!("{}/", mp.display());
         table.iter().any(|(on, from, _)| {
@@ -532,16 +711,24 @@ pub fn release_unused(keep: &HashSet<PathBuf>, running: &[String]) {
                 && (from == mp.to_string_lossy() || from.starts_with(&prefix))
         })
     };
-    for mp in unused {
-        // Already gone as the inner image of a container released before it.
-        if !state_file(&mp).exists() {
-            continue;
-        }
-        if runs_on(&mp) || all.iter().any(|(child, image)| image.starts_with(&mp) && runs_on(child)) {
-            continue;
-        }
-        if let Err(e) = release_tree(&mp, &table) {
-            log!("{}: release: {e}", mp.display());
-        }
+    runs_on(mp) || all.iter().any(|(child, image)| image.starts_with(mp) && runs_on(child))
+}
+
+/// Title ids with a live sandbox (`/mnt/sandbox/<TID>_<n>/...` in the mount table): running.
+fn sandbox_titles(table: &[(String, String, u64)]) -> Vec<String> {
+    table.iter().filter_map(|(on, _, _)| {
+        let (tid, n) = on.strip_prefix("/mnt/sandbox/")?.split('/').next()?.split_once('_')?;
+        (crate::scan::valid_tid(tid) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then(|| tid.to_string())
+    }).collect()
+}
+
+/// release_tree of `mp` from the scan (ensure), with the real mount table so the title stacks on it go
+/// first (an empty table leaves them and the unmount fails). The scan has no `running` set (it goes
+/// on for a running homebrew): a title with a live sandbox keeps the mount (WouldBlock).
+fn release_now(mp: &Path) -> io::Result<()> {
+    let table = crate::web::mount_table()?;
+    if held(&table, &mounts(), mp, &sandbox_titles(&table)) {
+        return Err(Error::new(ErrorKind::WouldBlock, format!("{}: a running title is on it", mp.display())));
     }
+    release_tree(mp, &table)
 }

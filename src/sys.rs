@@ -70,33 +70,21 @@ fn cstr(s: &str) -> io::Result<CString> {
 /// nmount(2) with name/value option pairs. Each string is passed NUL-terminated; an empty value
 /// is still passed as "\0" (a flag option such as "rw").
 pub fn nmount(opts: &[(&str, &str)], flags: i32) -> io::Result<()> {
-    let mut strings = Vec::with_capacity(opts.len() * 2);
-    for (k, v) in opts {
-        strings.push(cstr(k)?);
-        strings.push(cstr(v)?);
-    }
-    let mut iov: Vec<libc::iovec> = strings
-        .iter()
-        .map(|s| libc::iovec {
-            iov_base: s.as_ptr() as *mut libc::c_void,
-            iov_len: s.as_bytes_with_nul().len(),
-        })
-        .collect();
-    let rc = unsafe { libc::nmount(iov.as_mut_ptr(), iov.len() as libc::c_uint, flags) };
-    if rc != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    let opts: Vec<(&str, Option<&str>)> = opts.iter().map(|&(k, v)| (k, Some(v))).collect();
+    nmount_opt(&opts, flags)
 }
 
 /// nmount(2) like SMP's IOVEC_ENTRY: a None value is passed as (NULL, 0), the form SMP uses for
-/// flag options such as "notime" and "fnodup".
+/// flag options such as "notime" and "fnodup". SMP's `errmsg` buffer: the kernel's reason, when it
+/// gives one, is added to the error text (the error kind stays; the raw errno is then only in the text).
 pub fn nmount_opt(opts: &[(&str, Option<&str>)], flags: i32) -> io::Result<()> {
-    let mut strings = Vec::with_capacity(opts.len() * 2);
+    let mut strings = Vec::with_capacity(opts.len() * 2 + 1);
     for (k, v) in opts {
         strings.push(Some(cstr(k)?));
         strings.push(v.map(cstr).transpose()?);
     }
+    strings.push(Some(cstr("errmsg")?));
+    let mut msg = [0u8; 256];
     let mut iov: Vec<libc::iovec> = strings
         .iter()
         .map(|s| match s {
@@ -107,9 +95,12 @@ pub fn nmount_opt(opts: &[(&str, Option<&str>)], flags: i32) -> io::Result<()> {
             None => libc::iovec { iov_base: std::ptr::null_mut(), iov_len: 0 },
         })
         .collect();
+    iov.push(libc::iovec { iov_base: msg.as_mut_ptr() as *mut libc::c_void, iov_len: msg.len() });
     let rc = unsafe { libc::nmount(iov.as_mut_ptr(), iov.len() as libc::c_uint, flags) };
     if rc != 0 {
-        return Err(io::Error::last_os_error());
+        let e = io::Error::last_os_error();
+        let m = std::ffi::CStr::from_bytes_until_nul(&msg).map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(if m.is_empty() { e } else { io::Error::new(e.kind(), format!("{e}: {m}")) });
     }
     Ok(())
 }

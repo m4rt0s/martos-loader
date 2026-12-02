@@ -511,23 +511,25 @@ fn is_backports(path: &Path) -> bool {
     path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("backports"))
 }
 
-/// Candidate sources of one root: (its own entries sorted, the nested ones). Nested = the
-/// entries, sorted, of each subfolder that is not a game folder, not `backports` and not itself a
-/// root (SMP scan_depth=2). A path already in `listed` (this pass) is left out.
-/// ponytail: one level below a root only (SMP's default depth), and none below a drive root
-/// (/mnt/usbN, /mnt/extN): its homebrew and etaHEN/games are roots of their own, and walking
-/// every top folder of a drive (Movies/...) each pass costs too much on USB. A game two folders
-/// down, or in another folder at a drive's root, needs its own scanpath line.
+/// Candidate sources of one root: (its own entries sorted, the nested ones). Nested = the entries,
+/// sorted, of each subfolder that is not a game folder, not `backports`, not a dot entry and not
+/// itself a root, down to `depth` levels below the root (SMP scan_depth: 1 = the root's entries,
+/// 2 = also theirs). A drive root (/mnt/usbN, /mnt/extN) walks one level less: its homebrew and
+/// etaHEN/games are roots of their own, and reading every top folder of a drive (Movies/...) each
+/// pass costs too much on USB (the default 2 reads nothing below a drive root). A path already in
+/// `listed` (this pass) is left out.
 /// An excluded folder is opened only when an `include` entry lies under it (include_below), and
 /// then only for the entries `excluded` lets through; it is never a candidate itself.
-/// ponytail: the same depth limit holds for an include: one two folders down is not found.
-fn candidates(root: &Path, roots: &[String], exclude: &[String], include: &[String], listed: &mut HashSet<PathBuf>, result: &mut ScanResult) -> (Vec<PathBuf>, Vec<PathBuf>) {
+/// ponytail: the same depth limit holds for an include: one deeper than `depth` is not found.
+#[allow(clippy::too_many_arguments)]
+fn candidates(root: &Path, roots: &[String], exclude: &[String], include: &[String], depth: u8, listed: &mut HashSet<PathBuf>, result: &mut ScanResult) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let (mut top, mut nested) = (Vec::new(), Vec::new());
     // Excluded paths are never opened: no listing, no scan error for an unreadable one.
     if excluded(root, exclude, include) && !include_below(root, include) {
         return (top, nested);
     }
     let drive_root = root.parent() == Some(Path::new("/mnt"));
+    let depth = if drive_root { depth.saturating_sub(1).max(1) } else { depth };
     for path in list(root, result).unwrap_or_default() {
         if is_backports(&path) {
             continue;
@@ -536,21 +538,44 @@ fn candidates(root: &Path, roots: &[String], exclude: &[String], include: &[Stri
         if (out && !include_below(&path, include)) || (!out && !listed.insert(path.clone())) {
             continue;
         }
-        let descend = !drive_root && path.is_dir()
-            && !(path.join("eboot.bin").is_file() && path.join("sce_sys/param.json").is_file())
-            && !roots.iter().any(|r| Path::new(r) == path);
-        if descend {
-            for child in list(&path, result).unwrap_or_default() {
-                if !is_backports(&child) && !excluded(&child, exclude, include) && listed.insert(child.clone()) {
-                    nested.push(child);
-                }
-            }
+        if depth > 1 {
+            descend(&path, 2, depth, roots, exclude, include, listed, &mut nested, result);
         }
         if !out {
             top.push(path);
         }
     }
     (top, nested)
+}
+
+/// Adds the entries of `dir` (level `level` below the root) to `nested`, then those of its
+/// subfolders while `level < depth`. A game folder, a scan root and a file are not opened. An
+/// excluded entry is opened only for an `include` below it, as in `candidates`.
+#[allow(clippy::too_many_arguments)]
+fn descend(dir: &Path, level: u8, depth: u8, roots: &[String], exclude: &[String], include: &[String], listed: &mut HashSet<PathBuf>, nested: &mut Vec<PathBuf>, result: &mut ScanResult) {
+    // Our own caches (an FPKG cache's app0 looks like a game folder) and image mounts (sources already).
+    if [crate::DATA_DIR, crate::image::MOUNT_BASE].iter().any(|p| dir.starts_with(p))
+        || !dir.is_dir()
+        || is_game_dir(dir)
+        || roots.iter().any(|r| Path::new(r) == dir)
+    {
+        return;
+    }
+    for child in list(dir, result).unwrap_or_default() {
+        if is_backports(&child) {
+            continue;
+        }
+        let out = excluded(&child, exclude, include);
+        if (out && !include_below(&child, include)) || (!out && !listed.insert(child.clone())) {
+            continue;
+        }
+        if !out {
+            nested.push(child.clone());
+        }
+        if level < depth {
+            descend(&child, level + 1, depth, roots, exclude, include, listed, nested, result);
+        }
+    }
 }
 
 /// Whether the scan skips `path`: the most specific `exclude` or `include` entry it is or lies
@@ -572,12 +597,13 @@ fn include_below(path: &Path, include: &[String]) -> bool {
 }
 
 /// Finds the sources under `roots`: the .pkg files, image files (`crate::image`) and game folders (eboot.bin and
-/// sce_sys/param.json) directly in a root, and those one folder below it (see `candidates`).
+/// sce_sys/param.json) directly in a root, and those up to `scan_depth` folders below it (see `candidates`).
 /// A source `excluded` by `exclude` and `include` is skipped before it can claim its title id.
 /// Installed games (installed::list) claim first, at rank 0; `installing` (the title whose base
 /// install runs now) is reserved with no source (`claim_installed`). A patch or DLC .pkg goes to
 /// `packages`, never to `games` or `errors`.
-pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
+#[allow(clippy::too_many_arguments)]
+pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
     let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being
     // copied or the title is being installed).
@@ -616,7 +642,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
     let (mut listed, mut order, mut later) = (HashSet::new(), Vec::new(), Vec::new());
     for root in roots {
         let root = Path::new(root);
-        let (top, nested) = candidates(root, roots, exclude, include, &mut listed, &mut result);
+        let (top, nested) = candidates(root, roots, exclude, include, depth, &mut listed, &mut result);
         order.extend(top.into_iter().map(|p| (root, p, false)));
         later.extend(nested.into_iter().map(|p| (root, p, true)));
     }
@@ -714,14 +740,14 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                 None => pkg_param(&path, metadata.len(), mtime),
             };
             (Kind::Pkg, metadata.len(), param)
-        } else if metadata.is_dir() && !is_backports(&path)
-            && path.join("eboot.bin").is_file() && path.join("sce_sys/param.json").is_file() {
+        } else if let Some(param) = (metadata.is_dir() && !is_backports(&path)).then(|| game_param(&path)).flatten() {
             // ponytail: only the folder itself, sce_sys/, its param.json and eboot.bin are checked, so
             // a big file deep inside can still be in flight; a full walk per pass costs too much on USB.
-            let probe = [path.clone(), path.join("sce_sys"), path.join("sce_sys/param.json"), path.join("eboot.bin")];
-            if let Some(age) = still_written(&probe, stability_wait) {
+            let probe = [path.clone(), param.parent().unwrap_or(&path).to_path_buf(), param.clone(), path.join("eboot.bin")];
+            let age = still_written(&probe, stability_wait).or_else(|| crate::files::writing(&path).then_some(0));
+            if let Some(age) = age {
                 // A param.json mid-copy does not parse: the title id of an earlier cache of this path.
-                let tid = read_param(&path).ok()
+                let tid = read_capped(&param, 1 << 20).ok()
                     .and_then(|json| parse_param(&json).ok()).map(|(tid, _, _)| tid)
                     .or_else(|| cached.get(&path).cloned());
                 if let Some(t) = &tid {
@@ -730,7 +756,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
                 skip_unstable(&mut result, path, tid, age);
                 continue;
             }
-            (Kind::Folder(packing(&path)), 0, read_param(&path)
+            (Kind::Folder(packing(&path)), 0, read_capped(&param, 1 << 20)
                 .and_then(|json| parse_param(&json)).map_err(|e| e.to_string()))
         } else {
             continue;
@@ -819,9 +845,41 @@ pub fn read_capped(path: &Path, max: u64) -> io::Result<Vec<u8>> {
     Ok(b)
 }
 
-/// A folder's sce_sys/param.json (at most 1 MiB).
+/// A folder's sce_sys/param.json (at most 1 MiB), any letter case.
 pub fn read_param(dir: &Path) -> io::Result<Vec<u8>> {
-    read_capped(&dir.join("sce_sys/param.json"), 1 << 20)
+    read_capped(&ci_path(dir, "sce_sys/param.json"), 1 << 20)
+}
+
+/// `dir/rel` with each part of `rel` matched exactly, else in any ASCII letter case (SMP
+/// resolve_sce_sys_file): a dump copied by a tool that changed the case still reads on UFS.
+/// The exact path costs one stat; only a miss reads the dirs. The exact path when a part is missing.
+pub fn ci_path(dir: &Path, rel: &str) -> PathBuf {
+    let exact = dir.join(rel);
+    if exact.exists() {
+        return exact;
+    }
+    let mut p = dir.to_path_buf();
+    for part in rel.split('/') {
+        let next = p.join(part);
+        p = if next.exists() {
+            next
+        } else {
+            let Some(e) = fs::read_dir(&p).into_iter().flatten().flatten()
+                .find(|e| e.file_name().to_str().is_some_and(|n| n.eq_ignore_ascii_case(part))) else { return exact };
+            e.path()
+        };
+    }
+    p
+}
+
+/// A game folder's `sce_sys/param.json` (any case), None when `dir` is no game folder: it needs
+/// `eboot.bin` (exact name, as SMP directory_has_game_executable) and that param.json.
+fn game_param(dir: &Path) -> Option<PathBuf> {
+    dir.join("eboot.bin").is_file().then(|| ci_path(dir, "sce_sys/param.json")).filter(|p| p.is_file())
+}
+
+pub fn is_game_dir(dir: &Path) -> bool {
+    game_param(dir).is_some()
 }
 
 pub fn parse_param(json: &[u8]) -> io::Result<(String, String, String)> {

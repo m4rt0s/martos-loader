@@ -14,10 +14,27 @@ pub struct Drive {
 const USB: usize = 8;
 const EXT: usize = 2;
 
-fn statfs(path: &str) -> Option<libc::statfs> {
-    let p = CString::new(path).ok()?;
+fn statfs(path: impl AsRef<Path>) -> Option<libc::statfs> {
+    let p = CString::new(path.as_ref().as_os_str().as_encoded_bytes()).ok()?;
     let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
     (unsafe { libc::statfs(p.as_ptr(), &mut fs) } == 0).then_some(fs)
+}
+
+fn sizes(f: &libc::statfs) -> (u64, u64) {
+    (f.f_bavail.max(0) as u64 * f.f_bsize as u64, f.f_blocks as u64 * f.f_bsize as u64)
+}
+
+/// (free, total) bytes of the volume holding `path` (statfs: adapted for the PS5 libc in compat.c).
+pub fn space(path: impl AsRef<Path>) -> Option<(u64, u64)> {
+    statfs(path).map(|f| sizes(&f))
+}
+
+/// Every mount point drives can have: /data, then /mnt/usbN and /mnt/extN, present or not.
+pub fn mount_points() -> Vec<String> {
+    ["/data".to_string()].into_iter()
+        .chain((0..USB).map(|i| format!("/mnt/usb{i}")))
+        .chain((0..EXT).map(|i| format!("/mnt/ext{i}")))
+        .collect()
 }
 
 fn on_name(fs: &libc::statfs) -> String {
@@ -32,9 +49,7 @@ fn mounted(path: &str) -> Option<libc::statfs> {
 
 pub fn drives() -> Vec<Drive> {
     let mk = |mount: String, label: String, kind, fs: Option<libc::statfs>| {
-        let (total, free) = fs.map_or((0, 0), |f| {
-            (f.f_blocks as u64 * f.f_bsize as u64, f.f_bavail.max(0) as u64 * f.f_bsize as u64)
-        });
+        let (free, total) = fs.as_ref().map_or((0, 0), sizes);
         Drive { mount, label, kind, total, free }
     };
     let mut v = vec![mk("/data".into(), "Internal".into(), "internal", statfs("/data"))];
@@ -103,6 +118,30 @@ pub fn root_present(root: &str, present: &[String]) -> bool {
 /// (SMP sm_usb_mount_path).
 pub fn ejectable(mount: &str) -> bool {
     mount == "/mnt/ext0" || (0..USB).any(|i| mount == format!("/mnt/usb{i}"))
+}
+
+/// A title whose /system_ex/app/<TID> stack reads from a drive that powers down in rest mode (an
+/// ejectable one): a layer source under it, or under an image mount (`images`: image::mounts)
+/// whose image file is (an inner image followed up). `table`: web::mount_table.
+pub fn usb_backed(tid: &str, table: &[(String, String, u64)], images: &[(std::path::PathBuf, std::path::PathBuf)]) -> bool {
+    let app = format!("/system_ex/app/{tid}");
+    // A pkg game's stack is its /data cache; ng reads the .pkg itself from its source.
+    table.iter().any(|(on, from, _)| *on == app && on_ejectable(Path::new(from), images))
+        || crate::cache::pkg_source(tid).is_some_and(|p| on_ejectable(Path::new(&p), images))
+}
+
+/// Whether a drive is mounted at `mount` itself (an unplugged /mnt/usbN is a plain folder on the system disk).
+pub fn is_mounted(mount: &str) -> bool {
+    mount == "/data" || mounted(mount).is_some()
+}
+
+/// `p` is on an ejectable drive, directly or inside an image mount whose image file is (inner images followed).
+pub fn on_ejectable(p: &Path, images: &[(std::path::PathBuf, std::path::PathBuf)]) -> bool {
+    fn on_drive(p: &Path, images: &[(std::path::PathBuf, std::path::PathBuf)], depth: u32) -> bool {
+        p.ancestors().any(|a| a.to_str().is_some_and(ejectable))
+            || depth < 4 && images.iter().any(|(mp, img)| p.starts_with(mp) && on_drive(img, images, depth + 1))
+    }
+    on_drive(p, images, 0)
 }
 
 pub fn mounted_aliases() -> Vec<String> {

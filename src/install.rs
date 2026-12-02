@@ -736,6 +736,11 @@ fn worker(state: Arc<State>) {
         let e = {
             let (mut j, cv) = jobs();
             loop {
+                // Rest mode: a queued install waits for the wake (polled: shutdown has no handle on `cv`).
+                if crate::shutdown::sleeping() {
+                    j = cv.wait_timeout(j, std::time::Duration::from_secs(1)).unwrap_or_else(|e| e.into_inner()).0;
+                    continue;
+                }
                 if let Some(e) = pick_next(&mut j) {
                     // Under the lock: `cancel` sees this entry current only after the reset.
                     CANCEL.store(false, Ordering::SeqCst);
@@ -795,7 +800,7 @@ fn run(state: &State, e: &Entry) -> String {
     };
     let total = st.2;
     let need = total + total / 10;
-    match free_bytes("/user") {
+    match crate::storage::space("/user").map(|s| s.0) {
         Some(free) if free < need => {
             let gb = |b: u64| b as f64 / 1e9;
             return format!("not enough space on the internal SSD ({:.1} GB, {:.1} GB free)", gb(need), gb(free));
@@ -1001,16 +1006,6 @@ fn poll(srv: &Serving, tid: &str, cid: &str, task: u8, fresh: bool, patch_before
         }
         std::thread::sleep(POLL);
     }
-}
-
-/// Available bytes of the filesystem at `path` (statfs: adapted for the PS5 libc in compat.c).
-fn free_bytes(path: &str) -> Option<u64> {
-    let c = CString::new(path).ok()?;
-    let mut f: libc::statfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statfs(c.as_ptr(), &mut f) } != 0 {
-        return None;
-    }
-    Some(f.f_bavail.max(0) as u64 * f.f_bsize as u64)
 }
 
 /// 16 random hex digits for the URL.

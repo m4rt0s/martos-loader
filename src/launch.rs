@@ -9,19 +9,27 @@ use crate::sys;
 use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 
-/// The console's system fonts, mounted read-only into each homebrew's sandbox (scan::homebrew).
+/// The console's system fonts, mounted read-only into each title's sandbox.
 const FONTS: &str = "/preinst/common/font";
 const SANDBOX_ROOT: &str = "/mnt/sandbox";
 /// Fast path: how long to wait for ShellCore's common/lib mount after the sandbox dir appears.
 const READY_WAIT_MS: u64 = 3000;
+/// Fast path: the check interval of that wait (from the loop's timer, never a sleep in it).
+const READY_POLL_MS: u64 = 1;
+/// A live session's sandbox USB/ext aliases are synced with the plugged drives this often.
+const DRIVE_SYNC_MS: u64 = 2000;
+/// A hot-plugged drive whose sandbox alias fails to mount is tried this many syncs, then left.
+const DRIVE_MOUNT_TRIES: usize = 5;
 /// SMP GAME_LIFECYCLE_POLL_INTERVAL_US: busy unmount retry interval.
 const RETRY_MS: u64 = 250;
-/// SMP GAME_SANDBOX_CLEANUP_TIMEOUT_US: busy unmount retries stop here; then one MNT_FORCE.
+/// Busy unmount retries every RETRY_MS end here (SMP GAME_SANDBOX_CLEANUP_TIMEOUT_US); then what holds
+/// each busy mount is logged and the session is kept. Never MNT_FORCE (SMP retains its layers too).
 const CLEANUP_TIMEOUT_MS: u64 = 10_000;
+/// A failed cleanup keeps its session (the scan stays paused) and is tried again, unforced, this often.
+const KEPT_RETRY_MS: u64 = 5_000;
 /// The overlay outlives an app's exit this long: an exit-spawned ELF of the same title (~0.4 s later)
 /// execs in the same sandbox, which cannot take a new overlay any more (EBUSY).
 const EXIT_GRACE_MS: u64 = 3000;
@@ -61,6 +69,57 @@ mod nsfs;
 /// A fake-signed game started this run while the kstuff probe gave no answer: the probe is not
 /// trusted for the rest of the run (logged once, no kstuff_missing toast).
 static PROBE_WRONG: AtomicBool = AtomicBool::new(false);
+
+/// The watcher's kqueue, for prepare_sleep's EVFILT_USER wake-up (-1: none, the loop polls).
+static WAKE_KQ: AtomicI32 = AtomicI32::new(-1);
+/// prepare_sleep's request, worked by the watcher each loop pass (Watcher::poll_sleep).
+static SLEEP_REQ: Mutex<Option<SleepReq>> = Mutex::new(None);
+static SLEEP_DONE: Condvar = Condvar::new();
+/// EVFILT_USER ident of the wake-up.
+const WAKE_ID: usize = 1;
+
+struct SleepReq {
+    /// The sandboxes whose USB-backed game got its SIGKILL; None before that pass.
+    killed: Option<Vec<String>>,
+    /// The titles still holding a USB layer at the last pass; None before the first.
+    left: Option<Vec<String>>,
+}
+
+/// Logs the rest-mode edge, called by shutdown right after it sets or clears its flag. While
+/// shutdown::sleeping(), the launch watcher mounts no sandbox USB/ext alias (launch, exec, hot plug);
+/// everything else, the exit unmounts included, runs as usual. Off: the next drive sync mounts them back.
+pub fn log_rest_mode(on: bool) {
+    tlog!("rest mode {}", if on { "on: no sandbox USB aliases" } else { "off" });
+}
+
+/// Before rest mode, from another thread: SIGKILLs every running title that is USB-backed
+/// (storage::usb_backed; SMP terminate_game_for_sleep), and unmounts every session's sandbox USB/ext
+/// aliases. Blocks until done or `timeout`; returns the title ids still holding a USB layer.
+pub fn prepare_sleep(timeout: std::time::Duration) -> Vec<String> {
+    let mut g = SLEEP_REQ.lock().unwrap();
+    *g = Some(SleepReq { killed: None, left: None });
+    let kq = WAKE_KQ.load(Ordering::SeqCst);
+    if kq >= 0 {
+        let _ = kevent_add(kq, kev(WAKE_ID, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER));
+    }
+    let (mut g, _) = SLEEP_DONE
+        .wait_timeout_while(g, timeout, |r| r.as_ref().is_some_and(|r| r.left.as_ref().is_none_or(|l| !l.is_empty())))
+        .unwrap();
+    match g.take().and_then(|r| r.left) {
+        Some(left) => left,
+        // No watcher pass in time: the running titles whose stack is on a drive.
+        None => {
+            let table = crate::web::mount_table().unwrap_or_default();
+            let images = crate::image::mounts();
+            let mut v: Vec<String> = table.iter().filter_map(|(on, ..)| on.strip_prefix("/system_ex/app/"))
+                .filter(|t| crate::storage::usb_backed(t, &table, &images) && find_title_pid(t).is_some())
+                .map(str::to_string).collect();
+            v.sort();
+            v.dedup();
+            v
+        }
+    }
+}
 
 /// The launch is kstuff's proof: a fake-signed game of ours exec'd, so kstuff works whatever its
 /// probe says. Logs once per run when the probe does not answer.
@@ -113,15 +172,15 @@ pub(crate) fn c_field(buf: &[libc::c_char]) -> String {
 }
 
 /// The mount on top at `path` as statfs reports it.
-struct Top {
+pub(crate) struct Top {
     on: String,
-    fstype: String,
+    pub(crate) fstype: String,
     from: String,
     fsid: libc::fsid_t,
-    rdonly: bool,
+    pub(crate) rdonly: bool,
 }
 
-fn top_mount(path: &str) -> io::Result<Top> {
+pub(crate) fn top_mount(path: &str) -> io::Result<Top> {
     let p = CString::new(path).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
     let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
     if unsafe { libc::statfs(p.as_ptr(), &mut fs) } != 0 {
@@ -303,9 +362,22 @@ struct Session {
     layers: Vec<libc::fsid_t>,
     /// Our nullfs mounts of /data and the USB/ext drives inside the sandbox (path, fsid).
     data: Vec<(String, libc::fsid_t)>,
-    pid: Option<libc::pid_t>,
+    /// The sandbox dirs mount_dir created, removed once their mounts are gone (SMP created_mount_path).
+    made: Vec<String>,
+    /// The drive aliases mount_data saw (alias, volume fsid, busy unmount logged); None before it ran.
+    /// ponytail: an adopted session has None, so its aliases are not synced; fine until restarts mid-game matter.
+    drives: Option<Vec<(String, libc::fsid_t, bool)>>,
+    /// One entry per failed hot-plug alias mount (DRIVE_MOUNT_TRIES).
+    drive_tries: Vec<String>,
+    /// Fast path (ready_step) still waiting: (now_ms at the sandbox's first sight, common/lib done).
+    ready: Option<(u64, bool)>,
+    /// Every live process of the title in this sandbox (a game plus an exit-spawned ELF); the
+    /// session's exit cleanup starts when the last one exits.
+    pids: Vec<libc::pid_t>,
     /// (deadline, next try) of a busy cleanup, in now_ms.
     cleanup: Option<(u64, u64)>,
+    /// The cleanup failed for good: layers kept, retried every KEPT_RETRY_MS, never forced.
+    kept: bool,
     /// After an exit: the overlay is kept until this now_ms while it stays on top of common/lib.
     grace: Option<u64>,
     /// Exits whose crash dump was not there yet: (pid, exit status, now_ms), looked for again at the end.
@@ -332,6 +404,11 @@ struct Want {
 
 impl Session {
     /// The one layer: the cache fakelib when non-empty (ampr is copied into it, no mount of its own).
+    /// Mounts up: not waiting for common/lib, not after an exit or in a cleanup (poll_drives).
+    fn live(&self) -> bool {
+        self.ready.is_none() && self.grace.is_none() && self.cleanup.is_none()
+    }
+
     fn new(tid: &str) -> Session {
         let [fakelib] = our_srcs(tid);
         let mut srcs = Vec::new();
@@ -343,7 +420,7 @@ impl Session {
         let backport = installed.then(|| Want { backport: crate::cache::stamp_backport(tid), hide_ampr: crate::cache::ng_dropped(tid) })
             .filter(|w| w.backport.is_some() || w.hide_ampr);
         Session {
-            tid: tid.to_string(), lib: None, srcs, layers: Vec::new(), data: Vec::new(), pid: None, cleanup: None, grace: None,
+            tid: tid.to_string(), lib: None, srcs, layers: Vec::new(), data: Vec::new(), made: Vec::new(), drives: None, drive_tries: Vec::new(), ready: None, pids: Vec::new(), cleanup: None, kept: false, grace: None,
             exits: Vec::new(), backport, redirected: None, seen: now_ms(), kstuff: fake_signed(tid, installed),
         }
     }
@@ -426,8 +503,7 @@ impl Session {
             ("fnodup", None),
         ];
         if let Err(e) = sys::nmount_opt(&opts, 0) {
-            tlog!("{} overlay mount FAILED ({why}) errno={} ({e}): {src} -> {lib}",
-                self.tid, e.raw_os_error().unwrap_or(0));
+            tlog!("{} overlay mount FAILED ({why}) ({e}): {src} -> {lib}", self.tid);
             return false;
         }
         match top_mount(lib) {
@@ -451,28 +527,27 @@ impl Session {
     /// game (ng) can reach /data/homebrew/<pkg> and /data/ampr_*; without ShadowMountPlus the
     /// sandbox has no /data. The same for every mounted /mnt/usbN and /mnt/extN (a pkg or packs
     /// on USB). An existing nullfs of the same source there (/user/data for /data) is kept.
-    /// A homebrew (scan::homebrew), with or without an overlay: the console's fonts, read-only (SMP
-    /// mount_sandbox_fonts): it draws CJK, Arabic or Thai text with them, and the sandbox has no
-    /// /preinst. Games get none. None on a firmware without the folder.
+    /// Every title, with or without an overlay: the console's fonts, read-only (SMP
+    /// mount_sandbox_fonts): homebrew draws CJK, Arabic or Thai text with them, and the sandbox has
+    /// no /preinst. None on a firmware without the folder.
     fn mount_fonts(&mut self, lib: &str) {
-        let Some(root) = std::path::Path::new(lib).parent().and_then(|p| p.parent()).and_then(|p| p.parent())
-        else {
-            return;
-        };
-        if crate::scan::homebrew(&self.tid) && std::path::Path::new(FONTS).is_dir() {
-            self.mount_dir(&format!("{}{FONTS}", root.display()), FONTS, libc::MNT_RDONLY as i32);
+        if std::path::Path::new(FONTS).is_dir() {
+            self.mount_dir(&format!("{}{FONTS}", sandbox_dir(lib)), FONTS, libc::MNT_RDONLY as i32);
         }
     }
 
     fn mount_data(&mut self, lib: &str) {
-        // lib = <sandbox>/<x>/common/lib
-        let Some(root) = std::path::Path::new(lib).parent().and_then(|p| p.parent()).and_then(|p| p.parent())
-        else {
-            return;
-        };
-        for from in std::iter::once("/data".to_string()).chain(crate::storage::mounted_aliases()) {
-            self.mount_dir(&format!("{}{from}", root.display()), &from, 0);
+        let root = sandbox_dir(lib);
+        self.mount_dir(&format!("{root}/data"), "/data", 0);
+        let mut drives = Vec::new();
+        // Rest mode: none now; the drive sync after it mounts them (they stay out of `drives`).
+        for (from, fsid) in drive_volumes().into_iter().filter(|_| !crate::shutdown::sleeping()) {
+            // A failed alias stays out of `drives`, so sync_drives tries it again.
+            if self.mount_dir(&format!("{root}{from}"), &from, drive_flags(&self.tid)) {
+                drives.push((from, fsid, false));
+            }
         }
+        self.drives = Some(drives);
         self.mount_fonts(lib);
         // An installed title (stamp kind "installed"): /app0 stays the system's (its own install, no
         // /system_ex/app/<TID> of ours), no /app0/kraken.
@@ -481,7 +556,7 @@ impl Session {
         }
         // Writable /app0 (the game's files: the dump folder, or the pkg cache), then the pkg's folder
         // at /app0/kraken (ng finds the .pkg there). Both on top of the system's /app0.
-        let app0 = format!("{}/app0", root.display());
+        let app0 = format!("{root}/app0");
         if !self.mount_app0(&app0) {
             return;
         }
@@ -512,9 +587,14 @@ impl Session {
             }
         }
         let opts = [("fstype", Some("nullfs")), ("from", Some(from.as_str())), ("fspath", Some(app0))];
-        if let Err(e) = sys::nmount_opt(&opts, 0) {
+        // Not in the gap of a stack remount (register::lock_stacks): that would show an empty /app0.
+        let r = {
+            let _stack = crate::register::lock_stacks();
+            sys::nmount_opt(&opts, 0)
+        };
+        if let Err(e) = r {
             // Still the system's /app0: /app0/kraken can go on it, the game just can't write.
-            tlog!("{} sandbox /app0 rw mount FAILED errno={} ({e}): {from} -> {app0}", self.tid, e.raw_os_error().unwrap_or(0));
+            tlog!("{} sandbox /app0 rw mount FAILED ({e}): {from} -> {app0}", self.tid);
             return true;
         }
         match top_mount(app0) {
@@ -527,43 +607,71 @@ impl Session {
         true
     }
 
-    fn mount_dir(&mut self, path: &str, from: &str, flags: i32) {
+    /// False only when the mount failed (worth a retry); kept or occupied paths count as done.
+    fn mount_dir(&mut self, path: &str, from: &str, flags: i32) -> bool {
         if let Ok(t) = top_mount(path) {
             if t.on == path && t.fstype == "nullfs" && (t.from == from || (from == "/data" && t.from == "/user/data")) {
                 tlog!("{} sandbox {from} already mounted from {}", self.tid, t.from);
-                return;
+                return true;
+            }
+            // SMP track_sandbox_layer "occupied": never mount on top of someone else's mount.
+            if t.on == path {
+                tlog!("{} sandbox {from} NOT mounted: {path} occupied by {} from {}", self.tid, t.fstype, t.from);
+                return true;
             }
         }
+        let mut missing: Vec<String> = std::path::Path::new(path).ancestors().take_while(|p| !p.exists())
+            .map(|p| p.to_string_lossy().into_owned()).collect();
         if let Err(e) = std::fs::create_dir_all(path) {
             tlog!("{} sandbox {from} mkdir {path} FAILED: {e}", self.tid);
-            return;
+            return false;
         }
+        missing.reverse();
+        self.made.extend(missing);
         let opts = [("fstype", Some("nullfs")), ("from", Some(from)), ("fspath", Some(path))];
         if let Err(e) = sys::nmount_opt(&opts, flags) {
-            tlog!("{} sandbox {from} mount FAILED errno={} ({e}): {path}", self.tid, e.raw_os_error().unwrap_or(0));
-            return;
+            tlog!("{} sandbox {from} mount FAILED ({e}): {path}", self.tid);
+            self.remove_dirs(path);
+            return false;
         }
         match top_mount(path) {
             Ok(t) if t.on == path && t.fstype == "nullfs" => {
                 self.data.push((path.to_string(), t.fsid));
                 tlog!("{} sandbox {from} MOUNTED: {from} -> {path}", self.tid);
+                true
             }
-            _ => tlog!("{} sandbox {from} mounted but not visible at {path}", self.tid),
+            _ => {
+                tlog!("{} sandbox {from} mounted but not visible at {path}", self.tid);
+                false
+            }
         }
     }
 
-    /// Unmounts our sandbox nullfs layers, newest first. Errno of the first that stays (EBUSY), else None.
-    fn unmount_data(&mut self, flags: i32) -> Option<i32> {
+    /// rmdir (only if empty) of the dirs we created for the mount at `gone`, deepest first, except
+    /// those still holding another mount of ours. Tried once: a dir that stays is logged and forgotten.
+    fn remove_dirs(&mut self, gone: &str) {
+        let mounted: Vec<&str> = self.data.iter().map(|(p, _)| p.as_str()).collect();
+        for d in dirs_to_remove(&self.made, gone, &mounted) {
+            self.made.retain(|m| *m != d);
+            match std::fs::remove_dir(&d) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => tlog!("{} sandbox dir we created kept ({e}): {d}", self.tid),
+                _ => {}
+            }
+        }
+    }
+
+    /// Unmounts our sandbox nullfs layers, newest first, never forced. Errno of the first that stays
+    /// (EBUSY), else None.
+    fn unmount_data(&mut self) -> Option<i32> {
         let mut first_err = None;
         let mut kept = Vec::new();
         while let Some((path, fsid)) = self.data.pop() {
-            let rc = match top_mount(&path) {
-                Ok(t) if t.on == path && same_fsid(&t.fsid, &fsid) => sys::unmount(&path, flags),
-                _ => unmount_fsid(&fsid, flags),
-            };
-            match rc {
-                Ok(()) => tlog!("{} sandbox nullfs UNMOUNTED: {path}", self.tid),
-                Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::EINVAL)) => {}
+            match unmount_at(&path, &fsid) {
+                Ok(()) => {
+                    tlog!("{} sandbox nullfs UNMOUNTED: {path}", self.tid);
+                    self.remove_dirs(&path);
+                }
+                Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::EINVAL)) => self.remove_dirs(&path),
                 Err(e) => {
                     first_err.get_or_insert(e.raw_os_error().unwrap_or(libc::EIO));
                     kept.push((path, fsid));
@@ -575,11 +683,150 @@ impl Session {
         first_err
     }
 
+    /// A drive plugged or unplugged during the game (SMP sync_sandbox_storage_root): the alias of a
+    /// gone or replaced volume leaves the sandbox (never forced; busy: tried again at the next sync,
+    /// and no new alias over it), a new volume gets its alias. Not ours (kept or occupied): forgotten.
+    fn sync_drives(&mut self, now: &[(String, libc::fsid_t)]) {
+        let (Some(lib), Some(mut drives)) = (self.lib.clone(), self.drives.take()) else { return };
+        let root = sandbox_dir(&lib);
+        drives.retain_mut(|(alias, fsid, logged)| {
+            if now.iter().any(|(a, f)| a == alias && same_fsid(f, fsid)) {
+                return true;
+            }
+            let path = format!("{root}{alias}");
+            let Some(i) = self.data.iter().position(|(p, _)| *p == path) else { return false };
+            match unmount_at(&path, &self.data[i].1) {
+                Err(e) if !matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::EINVAL)) => {
+                    if !std::mem::replace(logged, true) {
+                        tlog!("{} drive {alias} gone or replaced; sandbox alias busy errno={} ({e}), retrying every {DRIVE_SYNC_MS} ms: {path}",
+                            self.tid, e.raw_os_error().unwrap_or(0));
+                    }
+                    true
+                }
+                _ => {
+                    tlog!("{} drive {alias} gone or replaced; sandbox alias UNMOUNTED: {path}", self.tid);
+                    self.data.remove(i);
+                    self.remove_dirs(&path);
+                    false
+                }
+            }
+        });
+        for (alias, fsid) in now.iter().filter(|_| !crate::shutdown::sleeping()) {
+            if !drives.iter().any(|(a, ..)| a == alias) {
+                let tries = self.drive_tries.iter().filter(|a| *a == alias).count();
+                if tries >= DRIVE_MOUNT_TRIES {
+                    continue;
+                }
+                tlog!("{} drive {alias} plugged during the game", self.tid);
+                if self.mount_dir(&format!("{root}{alias}"), alias, drive_flags(&self.tid)) {
+                    self.drive_tries.retain(|a| a != alias);
+                    drives.push((alias.clone(), *fsid, false));
+                } else {
+                    self.drive_tries.push(alias.clone());
+                }
+            }
+        }
+        self.drives = Some(drives);
+    }
+
+    /// Rest mode (prepare_sleep): our sandbox USB/ext aliases out, never forced; a busy one stays,
+    /// logged once (`log`). They leave `drives`, so the drive sync after rest mode mounts them back.
+    /// True when none is left.
+    fn unmount_drives(&mut self, log: bool) -> bool {
+        let Some(root) = self.lib.as_deref().map(sandbox_dir) else { return true };
+        let mut left = false;
+        for (path, fsid) in self.data.clone().into_iter().rev() {
+            let Some(alias) = path.strip_prefix(&root).filter(|a| crate::storage::ejectable(a)) else { continue };
+            match unmount_at(&path, &fsid) {
+                Err(e) if !matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::EINVAL)) => {
+                    left = true;
+                    if log {
+                        tlog!("{} rest mode: sandbox alias busy errno={} ({e}): {path}", self.tid, e.raw_os_error().unwrap_or(0));
+                    }
+                    continue;
+                }
+                Ok(()) => tlog!("{} rest mode: sandbox alias UNMOUNTED: {path}", self.tid),
+                Err(_) => {}
+            }
+            self.data.retain(|(p, _)| *p != path);
+            self.remove_dirs(&path);
+            if let Some(d) = self.drives.as_mut() {
+                d.retain(|(a, ..)| a != alias);
+            }
+        }
+        !left
+    }
+
+    /// Strategy 1, one check (fast_mount, then every READY_POLL_MS from the watcher's loop, which it
+    /// never blocks): once <x>/common/lib exists and is a mount point (ShellCore's), our unionfs on
+    /// it; up to READY_WAIT_MS. False when the sandbox vanished with nothing of ours in it.
+    fn ready_step(&mut self, name: &str) -> bool {
+        let Some((t0, mut lib_done)) = self.ready else { return true };
+        let tid = self.tid.clone();
+        let waited = now_ms() - t0;
+        // An installed title's backport: as soon as /app0 is nsfs, before the eboot.bin loads.
+        self.redirect(name, "sandbox");
+        if lib_done {
+        } else if let Some(lib) = self.lib.clone().or_else(|| find_lib(name)) {
+            self.lib = Some(lib.clone());
+            if let Ok(t) = top_mount(&lib) {
+                if t.on == lib {
+                    match self.srcs.iter().position(|x| is_our_overlay(&t, x)) {
+                        None if self.srcs.is_empty() => self.mount_fonts(&lib),
+                        Some(i) if i + 1 == self.srcs.len() => tlog!("{tid} common/lib already has our overlay: {lib}"),
+                        Some(i) => {
+                            tlog!("{tid} common/lib has our layer {}; mounting the rest", self.srcs[i]);
+                            self.mount(i + 1, "sandbox");
+                        }
+                        // SMP track_sandbox_layer: another unionfs owns it; leave it alone.
+                        None if t.fstype == "unionfs" => {
+                            tlog!("{tid} common/lib occupied by unionfs from {}; not mounting", t.from)
+                        }
+                        None => {
+                            tlog!("{tid} common/lib ready after {waited} ms ({} from {}): {lib}", t.fstype, t.from);
+                            self.mount(0, "sandbox");
+                        }
+                    }
+                    lib_done = true;
+                }
+            }
+        }
+        self.ready = None;
+        if lib_done && self.backport.is_none() {
+            return true;
+        }
+        if waited >= READY_WAIT_MS {
+            if !lib_done {
+                tlog!("{tid} common/lib not a mount point after {waited} ms (lib={:?}); waiting for exec", self.lib);
+            }
+            if self.backport.is_some() {
+                tlog!("{tid} sandbox /app0 not nsfs after {waited} ms; backport redirects polled until exec");
+            }
+            return true;
+        }
+        let root = format!("{SANDBOX_ROOT}/{name}");
+        if !is_dir(&root) {
+            tlog!("{tid} sandbox vanished while waiting: {root}");
+            if std::mem::take(&mut self.kstuff) {
+                kstuff_no_exec(&tid, "sandbox vanished before exec");
+            }
+            if self.layers.is_empty() && self.data.is_empty() && self.redirected.is_none() {
+                return false;
+            }
+            // Something of ours is in it already: the cleanup takes it.
+            self.backport = None;
+            self.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
+            return true;
+        }
+        self.ready = Some((t0, lib_done));
+        true
+    }
+
     /// One cleanup pass over our layers, newest first (SMP cleanup_fakelib_mount +
     /// unmount_sandbox_layer). Our layer on top: unmount(lib); covered by a newer mount: never by
     /// path (SMP), by its fsid instead. ENOENT/EINVAL/gone count as done. Returns the errno of
-    /// the first layer that stays (EBUSY retries), or None when all are gone.
-    fn unmount_pass(&mut self, force: bool) -> Option<i32> {
+    /// the first layer that stays (EBUSY retries), or None when all are gone. Never forced.
+    fn unmount_pass(&mut self) -> Option<i32> {
         // The backport redirects: deleted only in their own namespace, never forced (nsfs.rs).
         let busy = self.redirected.as_deref().and_then(nsfs::release);
         if busy.is_none() {
@@ -589,20 +836,19 @@ impl Session {
             self.layers.clear();
             return busy;
         };
-        let flags = if force { libc::MNT_FORCE } else { 0 };
-        let mut first_err = self.unmount_data(flags).or(busy);
+        let mut first_err = self.unmount_data().or(busy);
         while let Some(fsid) = self.layers.pop() {
             let rc = match top_mount(&lib) {
                 Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::ENOTDIR)) => {
                     // The sandbox is gone; only the fsid can still name a lingering layer.
-                    unmount_fsid(&fsid, flags)
+                    unmount_fsid(&fsid)
                 }
                 Err(e) => Err(e),
-                Ok(t) if t.on == lib && same_fsid(&t.fsid, &fsid) => sys::unmount(&lib, flags),
-                Ok(_) => unmount_fsid(&fsid, flags),
+                Ok(t) if t.on == lib && same_fsid(&t.fsid, &fsid) => sys::unmount(&lib, 0),
+                Ok(_) => unmount_fsid(&fsid),
             };
             match rc {
-                Ok(()) => tlog!("{} overlay UNMOUNTED{}: {lib}", self.tid, if force { " (MNT_FORCE)" } else { "" }),
+                Ok(()) => tlog!("{} overlay UNMOUNTED: {lib}", self.tid),
                 Err(e) if matches!(e.raw_os_error(), Some(libc::ENOENT) | Some(libc::EINVAL)) => {
                     tlog!("{} overlay already gone: {lib}", self.tid)
                 }
@@ -616,12 +862,68 @@ impl Session {
         }
         first_err
     }
+
+    /// What keeps each mount we still hold busy: a mount under it or over it, else an open file
+    /// (a process of the title still running, or one with a file open in it).
+    fn log_holders(&self) {
+        let all = all_mounts();
+        let lib = self.lib.as_deref().unwrap_or_default();
+        for (path, fsid) in self.data.iter().map(|(p, f)| (p.as_str(), f)).chain(self.layers.iter().map(|f| (lib, f))) {
+            let under = format!("{path}/");
+            let mut n = 0;
+            for m in all.iter().filter(|m| m.on.starts_with(&under) || (m.on == path && !same_fsid(&m.fsid, fsid))) {
+                tlog!("{} {path}: busy, held by {} on {} (from {})", self.tid, m.fstype, m.on, m.from);
+                n += 1;
+            }
+            if n == 0 {
+                tlog!("{} {path}: busy, no mount on or under it: an open file holds it", self.tid);
+            }
+        }
+    }
+}
+
+/// Games (CUSA/PPSA) get the sandbox USB/ext aliases read-only (ng reads nothing there); homebrew rw.
+fn drive_flags(tid: &str) -> i32 {
+    if crate::scan::homebrew(tid) { 0 } else { libc::MNT_RDONLY as i32 }
+}
+
+/// The dirs in `made` to rmdir now that the mount at `gone` is gone: `gone` and its ancestors we
+/// created, minus any still above one of our `mounted` paths; deepest first.
+fn dirs_to_remove(made: &[String], gone: &str, mounted: &[&str]) -> Vec<String> {
+    let within = |p: &str, d: &str| p == d || p.strip_prefix(d).is_some_and(|r| r.starts_with('/'));
+    let mut v: Vec<String> = made.iter().filter(|d| within(gone, d) && !mounted.iter().any(|m| within(m, d))).cloned().collect();
+    v.sort_by_key(|d| std::cmp::Reverse(d.len()));
+    v
 }
 
 /// SMP unmount_unreachable_usb_layer: unmount("FSID:<a>:<b>", MNT_BYFSID); selects only that mount.
-fn unmount_fsid(fsid: &libc::fsid_t, flags: i32) -> io::Result<()> {
+fn unmount_fsid(fsid: &libc::fsid_t) -> io::Result<()> {
     let ids: [i32; 2] = unsafe { std::mem::transmute_copy(fsid) };
-    sys::unmount(&format!("FSID:{}:{}", ids[0], ids[1]), libc::MNT_BYFSID | flags)
+    sys::unmount(&format!("FSID:{}:{}", ids[0], ids[1]), libc::MNT_BYFSID)
+}
+
+/// Unmounts our mount at `path`: by path while it is on top there, else by its fsid.
+fn unmount_at(path: &str, fsid: &libc::fsid_t) -> io::Result<()> {
+    match top_mount(path) {
+        Ok(t) if t.on == path && same_fsid(&t.fsid, fsid) => sys::unmount(path, 0),
+        _ => unmount_fsid(fsid),
+    }
+}
+
+/// The mounted /mnt/usbN and /mnt/extN with their volume's fsid (a replugged drive gets a new one).
+/// One getmntinfo; the last (newest) mount on an alias is its top.
+fn drive_volumes() -> Vec<(String, libc::fsid_t)> {
+    let mut v: Vec<(String, libc::fsid_t)> = Vec::new();
+    for t in all_mounts().into_iter().filter(|t| crate::storage::ejectable(&t.on) || t.on == "/mnt/ext1") {
+        v.retain(|(a, _)| *a != t.on);
+        v.push((t.on, t.fsid));
+    }
+    v
+}
+
+/// <sandbox> of its <sandbox>/<x>/common/lib.
+fn sandbox_dir(lib: &str) -> String {
+    lib.rsplitn(4, '/').last().unwrap_or(lib).to_string()
 }
 
 fn kev(ident: usize, filter: i16, flags: u16, fflags: u32) -> libc::kevent {
@@ -655,6 +957,8 @@ struct Watcher {
     sessions: HashMap<String, Session>,
     /// SysCore descendants that exec'd without a title id yet: (pid, give-up time).
     pending: Vec<(libc::pid_t, u64)>,
+    /// now_ms of the next drive alias sync (poll_drives).
+    next_sync: u64,
 }
 
 /// Blocking; run on its own thread. Overlays the cache fakelib for launches of the titles in
@@ -686,18 +990,31 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
     if fd < 0 {
         tlog!("open {SANDBOX_ROOT} failed: {}", io::Error::last_os_error());
     }
+    // prepare_sleep's wake-up; without it the loop polls every RETRY_MS.
+    let user_ok = kevent_add(kq, kev(WAKE_ID, libc::EVFILT_USER, libc::EV_ADD | libc::EV_CLEAR, 0))
+        .map_err(|e| tlog!("EVFILT_USER wake-up failed: {e}; polling every {RETRY_MS} ms"))
+        .is_ok();
+    WAKE_KQ.store(if user_ok { kq } else { -1 }, Ordering::SeqCst);
     tlog!("watching {SANDBOX_ROOT} ({})", if vnode_ok { "EVFILT_VNODE" } else { "polling every 250 ms" });
     let known = list(SANDBOX_ROOT).unwrap_or_default().into_iter().collect();
-    let mut w = Watcher { kq, titles, running, known, sessions: HashMap::new(), pending: Vec::new() };
+    let mut w = Watcher { kq, titles, running, known, sessions: HashMap::new(), pending: Vec::new(), next_sync: 0 };
     w.adopt();
     w.poll_cleanups();
     w.publish();
     let mut events: [libc::kevent; 16] = unsafe { std::mem::zeroed() };
     loop {
         let now = now_ms();
-        let mut wait: Option<u64> = (!vnode_ok).then_some(RETRY_MS);
+        let asleep = SLEEP_REQ.lock().unwrap().as_ref().is_some_and(|r| r.left.as_ref().is_none_or(|l| !l.is_empty()));
+        let mut wait: Option<u64> = (!vnode_ok || !user_ok || asleep).then_some(RETRY_MS);
         if !w.pending.is_empty() || w.sessions.values().any(|s| s.backport.is_some()) {
             wait = Some(wait.map_or(PENDING_POLL_MS, |x| x.min(PENDING_POLL_MS)));
+        }
+        if w.sessions.values().any(|s| s.ready.is_some()) {
+            wait = Some(wait.map_or(READY_POLL_MS, |x| x.min(READY_POLL_MS)));
+        }
+        if w.sessions.values().any(Session::live) {
+            let d = w.next_sync.saturating_sub(now);
+            wait = Some(wait.map_or(d, |x| x.min(d)));
         }
         for s in w.sessions.values() {
             if s.kstuff {
@@ -717,6 +1034,7 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
                 continue;
             }
             tlog!("kevent wait failed: {}; launch watcher restarts", io::Error::last_os_error());
+            WAKE_KQ.store(-1, Ordering::SeqCst);
             unsafe {
                 if fd >= 0 {
                     libc::close(fd);
@@ -744,10 +1062,13 @@ pub fn watch(titles: Arc<Mutex<HashSet<String>>>, running: Arc<Mutex<HashSet<Str
                 }
             }
         }
+        w.poll_ready();
         w.poll_pending();
         w.poll_redirects();
+        w.poll_drives();
         w.poll_kstuff();
         w.poll_cleanups();
+        w.poll_sleep();
         w.publish();
     }
 }
@@ -832,11 +1153,12 @@ impl Watcher {
                 continue;
             }
             s.lib = Some(lib.clone());
+            // ponytail: only the first process of the title is adopted; a second one is not waited for.
             match find_title_pid(&tid) {
                 Some(pid) => {
                     let k = kev(pid as usize, libc::EVFILT_PROC, libc::EV_ADD | libc::EV_ENABLE | libc::EV_CLEAR, libc::NOTE_EXIT as u32);
                     match kevent_add(self.kq, k) {
-                        Ok(()) => s.pid = Some(pid),
+                        Ok(()) => s.pids.push(pid),
                         Err(e) => {
                             tlog!("{tid} adopted exit watch pid={pid} failed: {e}; cleaning up");
                             s.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
@@ -862,8 +1184,8 @@ impl Watcher {
                     s.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
                 }
             }
-            tlog!("{tid} adopted {name}: {} layer(s), {} data mount(s) on {lib}, pid={:?}",
-                s.layers.len(), s.data.len(), s.pid);
+            tlog!("{tid} adopted {name}: {} layer(s), {} data mount(s) on {lib}, pids={:?}",
+                s.layers.len(), s.data.len(), s.pids);
             self.sessions.insert(name, s);
         }
     }
@@ -884,6 +1206,7 @@ impl Watcher {
                 }
                 s.grace = None;
                 s.backport = None;
+                s.ready = None;
                 s.cleanup.get_or_insert((now_ms() + CLEANUP_TIMEOUT_MS, 0));
             }
         }
@@ -894,83 +1217,63 @@ impl Watcher {
         }
     }
 
-    /// Strategy 1: poll every 1 ms, up to 3 s, until <x>/common/lib exists and is a mount point
-    /// (ShellCore's), then put our unionfs on it.
+    /// Strategy 1: a session whose fast path (Session::ready_step) checks for ShellCore's common/lib
+    /// mount now and then every READY_POLL_MS from the loop, up to READY_WAIT_MS.
     fn fast_mount(&mut self, name: &str, tid: &str) {
-        let t0 = now_ms();
         tlog!("{tid} sandbox seen: {SANDBOX_ROOT}/{name}");
-        // Pause the scan now, not after the up-to-3 s common/lib wait (a queued purge could run in it).
+        // Pause the scan before the first mount (a queued purge could run before publish).
         self.running.lock().unwrap().insert(tid.to_string());
         if let Some(mut old) = self.sessions.remove(name) {
             tlog!("{tid} stale session on {name}, unmounting it first");
             old.recheck_exits();
-            old.unmount_pass(false);
+            old.unmount_pass();
         }
         let mut s = Session::new(tid);
         // Still a session without an overlay: `running` must hold the title while its game runs.
-        // A homebrew without one still waits for common/lib: it gets the fonts (mount_fonts).
-        let mut lib_done = s.srcs.is_empty() && !crate::scan::homebrew(tid);
+        // A title without one still waits for common/lib: it gets the fonts (mount_fonts).
         if s.srcs.is_empty() {
             tlog!("{tid} empty fakelib, nothing to overlay; not mounting");
         }
-        let root = format!("{SANDBOX_ROOT}/{name}");
-        loop {
-            let waited = now_ms() - t0;
-            // An installed title's backport: as soon as /app0 is nsfs, before the eboot.bin loads.
-            s.redirect(name, "sandbox");
-            if lib_done {
-            } else if let Some(lib) = s.lib.clone().or_else(|| find_lib(name)) {
-                s.lib = Some(lib.clone());
-                if let Ok(t) = top_mount(&lib) {
-                    if t.on == lib {
-                        match s.srcs.iter().position(|x| is_our_overlay(&t, x)) {
-                            None if s.srcs.is_empty() => s.mount_fonts(&lib),
-                            Some(i) if i + 1 == s.srcs.len() => tlog!("{tid} common/lib already has our overlay: {lib}"),
-                            Some(i) => {
-                                tlog!("{tid} common/lib has our layer {}; mounting the rest", s.srcs[i]);
-                                s.mount(i + 1, "sandbox");
-                            }
-                            // SMP track_sandbox_layer: another unionfs owns it; leave it alone.
-                            None if t.fstype == "unionfs" => {
-                                tlog!("{tid} common/lib occupied by unionfs from {}; not mounting", t.from)
-                            }
-                            None => {
-                                tlog!("{tid} common/lib ready after {waited} ms ({} from {}): {lib}", t.fstype, t.from);
-                                s.mount(0, "sandbox");
-                            }
-                        }
-                        lib_done = true;
-                    }
-                }
-            }
-            if lib_done && s.backport.is_none() {
-                break;
-            }
-            if waited >= READY_WAIT_MS {
-                if !lib_done {
-                    tlog!("{tid} common/lib not a mount point after {waited} ms (lib={:?}); waiting for exec", s.lib);
-                }
-                if s.backport.is_some() {
-                    tlog!("{tid} sandbox /app0 not nsfs after {waited} ms; backport redirects polled until exec");
-                }
-                break;
-            }
-            if !is_dir(&root) {
-                tlog!("{tid} sandbox vanished while waiting: {root}");
-                if std::mem::take(&mut s.kstuff) {
-                    kstuff_no_exec(tid, "sandbox vanished before exec");
-                }
-                if s.layers.is_empty() && s.data.is_empty() && s.redirected.is_none() {
-                    return;
-                }
-                // Something of ours is in it already: the cleanup takes it.
-                s.backport = None;
-                s.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(1));
+        s.ready = Some((s.seen, false));
+        if s.ready_step(name) {
+            self.sessions.insert(name.to_string(), s);
         }
-        self.sessions.insert(name.to_string(), s);
+    }
+
+    /// The fast paths still waiting for common/lib (or an installed title's nsfs /app0).
+    fn poll_ready(&mut self) {
+        let mut gone = Vec::new();
+        for (name, s) in self.sessions.iter_mut().filter(|(_, s)| s.ready.is_some()) {
+            if !s.ready_step(name) {
+                gone.push(name.clone());
+            }
+        }
+        for name in gone {
+            self.sessions.remove(&name);
+        }
+    }
+
+    /// Every DRIVE_SYNC_MS, for the live sessions: a pid gone without its NOTE_EXIT (no exit watch)
+    /// ends like on_exit, and the sandbox drive aliases follow the plugged drives.
+    fn poll_drives(&mut self) {
+        let now = now_ms();
+        if now < self.next_sync {
+            return;
+        }
+        self.next_sync = now + DRIVE_SYNC_MS;
+        let dead: Vec<libc::pid_t> = self.sessions.values().filter(|s| s.live())
+            .filter_map(|s| s.pids.iter().copied().find(|&p| !alive(p))).collect();
+        for pid in dead {
+            // ponytail: the real status is unknown (no NOTE_EXIT); logged as exited with 0.
+            self.on_exit(pid, 0);
+        }
+        if !self.sessions.values().any(|s| s.live() && s.drives.is_some()) {
+            return;
+        }
+        let volumes = drive_volumes();
+        for s in self.sessions.values_mut().filter(|s| s.live()) {
+            s.sync_drives(&volumes);
+        }
     }
 
     fn on_exec(&mut self, pid: libc::pid_t) {
@@ -1013,7 +1316,7 @@ impl Watcher {
     /// pass, given up PENDING_TIMEOUT_MS after the sandbox was seen (no exec: a failed launch).
     fn poll_redirects(&mut self) {
         let now = now_ms();
-        for (name, s) in self.sessions.iter_mut().filter(|(_, s)| s.backport.is_some()) {
+        for (name, s) in self.sessions.iter_mut().filter(|(_, s)| s.backport.is_some() && s.ready.is_none()) {
             if now.saturating_sub(s.seen) >= PENDING_TIMEOUT_MS {
                 tlog!("{} no nsfs /app0 and no exec {PENDING_TIMEOUT_MS} ms after sandbox seen; no backport redirects: {name}", s.tid);
                 s.backport = None;
@@ -1035,7 +1338,7 @@ impl Watcher {
     /// Strategy 2 (SMP sm_fakelib_game_on_exec): an exec of one of our titles. Mounts the overlay
     /// if it is not on top of common/lib yet, and watches the pid for NOTE_EXIT.
     fn attach(&mut self, pid: libc::pid_t, tid: &str) {
-        let name = match self.sessions.iter().find(|(_, s)| s.pid == Some(pid)) {
+        let name = match self.sessions.iter().find(|(_, s)| s.pids.contains(&pid)) {
             Some((name, _)) => name.clone(),
             None => match resolve_sandbox(tid) {
                 Ok(name) => name,
@@ -1054,10 +1357,15 @@ impl Watcher {
         if s.lib.is_none() {
             s.lib = find_lib(&name);
         }
+        // The exec pass takes over a fast path still waiting, once common/lib is there.
+        if s.lib.is_some() {
+            s.ready = None;
+        }
         let top = s.top_layer();
         let on_top = top.is_some_and(|i| i + 1 == s.srcs.len());
         tlog!("{tid} exec pid={pid} sandbox={name}: overlay {}", if on_top { "already there" } else { "MISSING" });
         s.grace = None;
+        s.kept = false;
         if s.cleanup.take().is_some() {
             tlog!("{tid} pending cleanup cancelled by exec");
         }
@@ -1087,38 +1395,46 @@ impl Watcher {
                 }
             },
         }
-        if s.pid != Some(pid) {
-            s.pid = Some(pid);
+        if !s.pids.contains(&pid) {
             // SMP register_game_exit_watch: EV_ADD replaces the tracked knote's fflags.
             let k = kev(pid as usize, libc::EVFILT_PROC, libc::EV_ADD | libc::EV_ENABLE | libc::EV_CLEAR, libc::NOTE_EXIT as u32);
             if let Err(e) = kevent_add(self.kq, k) {
                 tlog!("{tid} exit watch pid={pid} failed: {e}");
-                // Gone before the watch (ESRCH, e.g. an adopted-grace pid): no NOTE_EXIT will come.
-                if !alive(pid) {
-                    tlog!("{tid} pid={pid} already exited; cleaning up: {name}");
-                    s.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
-                }
+            }
+            // Gone before the watch (ESRCH, e.g. an adopted-grace pid): no NOTE_EXIT will come.
+            if alive(pid) {
+                s.pids.push(pid);
+            } else if s.pids.is_empty() {
+                tlog!("{tid} pid={pid} already exited; cleaning up: {name}");
+                s.cleanup = Some((now_ms() + CLEANUP_TIMEOUT_MS, 0));
             }
             // Restore snd0info shortly after launch in case ShellCore rewrote it on startup.
             crate::register::spawn_snd0info(&tid, 1500);
         }
     }
 
-    /// Strategy 3: the game exited, unmount so ShellCore can tear the sandbox down.
+    /// Strategy 3: the title's last process exited, unmount so ShellCore can tear the sandbox down.
     fn on_exit(&mut self, pid: libc::pid_t, status: i32) {
         self.pending.retain(|p| p.0 != pid);
         let now = now_ms();
         let status = crate::crash::exit_status(status);
-        for (name, s) in self.sessions.iter_mut().filter(|(_, s)| s.pid == Some(pid)) {
+        for (name, s) in self.sessions.iter_mut().filter(|(_, s)| s.pids.contains(&pid)) {
             tlog!("{} exit pid={pid} sandbox={name}: {status}", s.tid);
             if !crate::crash::check(&s.tid, pid, &status, "at exit") {
                 s.exits.push((pid, status.clone(), now));
             }
+            // alive() also drops a pid whose NOTE_EXIT was missed.
+            s.pids.retain(|&p| p != pid && alive(p));
+            if !s.pids.is_empty() {
+                tlog!("{} still running pids={:?}; session kept: {name}", s.tid, s.pids);
+                continue;
+            }
             // Restore snd0info promptly on exit instead of waiting for EXIT_GRACE_MS (3 s).
             crate::register::spawn_snd0info(&s.tid, 200);
             // Our nullfs mounts inside the sandbox block ShellCore's teardown (the close hangs, then the
-            // console powers off): they go now. Only the overlay waits for an exit-spawned ELF.
-            let wait = match s.unmount_data(0) {
+            // console powers off): they go now. Only the overlay waits for an exit-spawned ELF; its
+            // exec gets them back (attach -> mount_data).
+            let wait = match s.unmount_data() {
                 None => EXIT_GRACE_MS,
                 Some(code) => {
                     tlog!("{} sandbox mount busy on exit errno={code}; cleaning up now: {name}", s.tid);
@@ -1130,8 +1446,51 @@ impl Watcher {
         }
     }
 
-    /// SMP schedule_fakelib_cleanup: EBUSY retries every 250 ms for 10 s; past that one try
-    /// with MNT_FORCE. A session is dropped once its layers are gone or the retries end.
+    /// prepare_sleep's request: once, SIGKILL to the games of the USB-backed titles (SMP
+    /// terminate_game_for_sleep); every pass, every session's sandbox aliases out. `left`: a killed
+    /// title until its session ends (exit cleanup, ShellCore's teardown), a session with a busy alias.
+    fn poll_sleep(&mut self) {
+        let mut g = SLEEP_REQ.lock().unwrap();
+        let Some(req) = g.as_mut() else { return };
+        if req.left.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
+        let first = req.killed.is_none();
+        let killed = req.killed.get_or_insert_with(|| {
+            let table = crate::web::mount_table().unwrap_or_else(|e| {
+                tlog!("rest mode: mount table failed ({e}); no game stopped");
+                Vec::new()
+            });
+            let images = crate::image::mounts();
+            let mut v = Vec::new();
+            for (name, s) in self.sessions.iter().filter(|(_, s)| !s.pids.is_empty()) {
+                if !crate::storage::usb_backed(&s.tid, &table, &images) {
+                    continue;
+                }
+                for &pid in &s.pids {
+                    let r = unsafe { libc::kill(pid, libc::SIGKILL) };
+                    tlog!("{} rest mode: USB-backed game pid={pid} {}: {name}", s.tid,
+                        if r == 0 { "killed".to_string() } else { format!("kill FAILED ({})", io::Error::last_os_error()) });
+                }
+                v.push(name.clone());
+            }
+            v
+        });
+        let mut left: Vec<String> = killed.iter().filter_map(|n| self.sessions.get(n)).map(|s| s.tid.clone()).collect();
+        for s in self.sessions.values_mut() {
+            if !s.unmount_drives(first) {
+                left.push(s.tid.clone());
+            }
+        }
+        left.sort();
+        left.dedup();
+        req.left = Some(left);
+        SLEEP_DONE.notify_all();
+    }
+
+    /// SMP schedule_fakelib_cleanup: EBUSY retries every 250 ms for 10 s; past that what holds each busy
+    /// mount is logged and the session is kept (SMP), retried unforced every KEPT_RETRY_MS. Never MNT_FORCE.
+    /// A session is dropped once its layers are gone.
     fn poll_cleanups(&mut self) {
         let now = now_ms();
         let mut done = Vec::new();
@@ -1144,7 +1503,7 @@ impl Watcher {
             if let Some(end) = s.grace {
                 // An adopted session with no pid: a game still starting gets the grace to show up
                 // (attach cancels the cleanup). ponytail: one that takes longer loses its sandbox mounts.
-                if s.pid.is_none() && now < end {
+                if s.pids.is_empty() && now < end {
                     if let Some(pid) = find_title_pid(&s.tid) {
                         started.push((pid, s.tid.clone()));
                     }
@@ -1162,11 +1521,13 @@ impl Watcher {
                 deadline = now + CLEANUP_TIMEOUT_MS;
             }
             let first = deadline.saturating_sub(now) + RETRY_MS > CLEANUP_TIMEOUT_MS;
-            match s.unmount_pass(false) {
+            match s.unmount_pass() {
                 None => {
                     tlog!("{} cleanup done: {name}", s.tid);
                     done.push(name.clone());
                 }
+                // Gone layers answer ENOENT/EINVAL, so a kept session ends once they are gone.
+                Some(_) if s.kept => s.cleanup = Some((deadline, now + KEPT_RETRY_MS)),
                 Some(libc::EBUSY) if now < deadline => {
                     if first {
                         tlog!("{} overlay busy, retrying for {} ms: {name}", s.tid, CLEANUP_TIMEOUT_MS);
@@ -1174,13 +1535,11 @@ impl Watcher {
                     s.cleanup = Some((deadline, now + RETRY_MS));
                 }
                 Some(code) => {
-                    let forced = if code == libc::EBUSY { s.unmount_pass(true) } else { Some(code) };
-                    match forced {
-                        None => tlog!("{} cleanup done after MNT_FORCE: {name}", s.tid),
-                        Some(code) => tlog!("{} cleanup FAILED errno={code}; {} layer(s) left on {:?}",
-                            s.tid, s.layers.len(), s.lib),
-                    }
-                    done.push(name.clone());
+                    tlog!("{} cleanup FAILED errno={code}; {} layer(s), {} sandbox mount(s) left on {:?}, title pid {:?}; session kept, retried every {KEPT_RETRY_MS} ms: {name}",
+                        s.tid, s.layers.len(), s.data.len(), s.lib, find_title_pid(&s.tid));
+                    s.log_holders();
+                    s.kept = true;
+                    s.cleanup = Some((deadline, now + KEPT_RETRY_MS));
                 }
             }
         }

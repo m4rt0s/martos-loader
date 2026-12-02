@@ -289,8 +289,10 @@ pub fn app0(src: &Source) -> PathBuf {
 /// Where the system mounts a title's /app0.
 const SYSTEM_APP: &str = "/system_ex/app";
 
+/// `/app0`'s sce_sys dir, any letter case.
 pub fn sce_sys(src: &Source) -> PathBuf {
-    app0(src).join("sce_sys")
+    let app0 = app0(src);
+    crate::scan::ci_path(&app0, "sce_sys")
 }
 
 fn secs(t: SystemTime) -> u64 {
@@ -389,6 +391,190 @@ impl Access {
             for (p, m) in walk(path) {
                 self.entry(&p, &m, dirs, files);
             }
+        }
+    }
+}
+
+/// Little-endian `n` bytes of `b` at `at`; None past its end.
+fn le(b: &[u8], at: u64, n: usize) -> Option<u64> {
+    let at = usize::try_from(at).ok()?;
+    Some(b.get(at..at.checked_add(n)?)?.iter().rev().fold(0, |v, &x| v << 8 | x as u64))
+}
+
+/// `n` bytes at `off` fit in `limit` (SMP executable_range).
+fn fits(off: u64, n: u64, limit: u64) -> bool {
+    off <= limit && n <= limit - off
+}
+
+/// The file name a module was built as: its dynamic table's SCE file name entry, read from an ELF
+/// or a SELF (plain segments only). Port of SMP sm_self.c read_executable_filename; None when unreadable.
+fn module_name(path: &Path) -> Option<String> {
+    let f = File::open(path).ok()?;
+    let mut size = f.metadata().ok()?.len();
+    let mut h = vec![0u8; size.min(8192) as usize];
+    if h.len() < 64 {
+        return None;
+    }
+    f.read_exact_at(&mut h, 0).ok()?;
+    let (mut segs, mut elf) = (0, 0);
+    if matches!(le(&h, 0, 4)?, 0xEEF5_1454 | 0x1D3D_154F) {
+        segs = le(&h, 24, 2)?;
+        elf = 32 + segs * 32;
+        if segs == 0 || segs > 64 {
+            return None;
+        }
+        // Some FSELF files leave the trailing padding out of their declared size.
+        size = size.min(le(&h, 16, 8)?);
+    }
+    let len = h.len() as u64;
+    if !fits(elf, 64, len) || !fits(elf, 64, size) {
+        return None;
+    }
+    let eh = &h[elf as usize..];
+    if eh[..4] != *b"\x7fELF" || eh[4] != 2 || eh[5] != 1 || eh[6] != 1 || !matches!(le(eh, 16, 2)?, 3 | 0xfe18)
+        || le(eh, 18, 2)? != 62 || le(eh, 54, 2)? != 56 {
+        return None;
+    }
+    let (phoff, phnum) = (le(eh, 32, 8)?, le(eh, 56, 2)?);
+    if phnum == 0 || phnum > 64 || phoff < 64 || !fits(phoff, phnum * 56, len - elf) || !fits(phoff, phnum * 56, size - elf) {
+        return None;
+    }
+    let ph = |i: u64| &h[(elf + phoff + i * 56) as usize..];
+    // File bytes at ELF offset `off`: a SELF maps them through its uncompressed, unencrypted segments.
+    let read = |off: u64, n: usize| -> Option<Vec<u8>> {
+        let at = if segs == 0 {
+            fits(off, n as u64, size).then_some(off)?
+        } else {
+            (0..phnum).find_map(|i| {
+                let (start, bytes) = (le(ph(i), 8, 8)?, le(ph(i), 32, 8)?);
+                if off < start || !fits(off - start, n as u64, bytes) {
+                    return None;
+                }
+                (0..segs).find_map(|j| {
+                    let s = 32 + j * 32;
+                    let (flags, phys, stored, unpacked) = (le(&h, s, 8)?, le(&h, s + 8, 8)?, le(&h, s + 16, 8)?, le(&h, s + 24, 8)?);
+                    (((flags >> 20) & 0xffff) == i && flags & 0x800 != 0 && flags & 0xa == 0 && stored == unpacked
+                        && phys >= elf + phoff + phnum * 56 && fits(phys, stored, size) && fits(off - start, n as u64, stored))
+                        .then(|| phys + off - start)
+                })
+            })?
+        };
+        let mut buf = vec![0u8; n];
+        f.read_exact_at(&mut buf, at).ok()?;
+        Some(buf)
+    };
+    let dynamic = (0..phnum).map(ph).filter(|p| le(p, 0, 4) == Some(2)).last()?;
+    let dynlib = (0..phnum).map(ph).filter(|p| le(p, 0, 4) == Some(0x6100_0000)).last();
+    let (dyn_off, dyn_size) = (le(dynamic, 8, 8)?, le(dynamic, 32, 8)?);
+    if dyn_size > 65536 || dyn_size % 16 != 0 {
+        return None;
+    }
+    let (mut name, mut strtab, mut strsz, mut sce_strtab, mut sce_strsz, mut end) = (None, None, 0, None, 0, false);
+    for e in read(dyn_off, dyn_size as usize)?.chunks_exact(16) {
+        let v = le(e, 8, 8)?;
+        match le(e, 0, 8)? {
+            0 => {
+                end = true;
+                break;
+            }
+            0x6100_0009 | 0x6100_0041 => name = Some(v),
+            5 => strtab = Some(v),
+            10 => strsz = v,
+            0x6100_0035 => sce_strtab = Some(v),
+            0x6100_0037 => sce_strsz = v,
+            _ => {}
+        }
+    }
+    let name = name.filter(|_| end)?;
+    let (at, strsz) = match strtab {
+        Some(t) if strsz != 0 && name < strsz => {
+            let at = (0..phnum).map(ph).find_map(|p| {
+                let (base, foff, sz) = (le(p, 16, 8)?, le(p, 8, 8)?, le(p, 32, 8)?);
+                if le(p, 0, 4)? != 1 || t < base || !fits(t - base, strsz, sz) {
+                    return None;
+                }
+                foff.checked_add(t - base)?.checked_add(name)
+            })?;
+            (at, strsz)
+        }
+        _ => {
+            let (p, t) = (dynlib?, sce_strtab?);
+            if name >= sce_strsz || !fits(t, sce_strsz, le(p, 32, 8)?) {
+                return None;
+            }
+            (le(p, 8, 8)?.checked_add(t)?.checked_add(name)?, sce_strsz)
+        }
+    };
+    let s = read(at, ((strsz - name) as usize).min(1024))?;
+    let s = &s[..s.iter().position(|&b| b == 0)?];
+    (!s.is_empty()).then(|| String::from_utf8_lossy(s).into_owned())
+}
+
+/// The name `file` (a `.prx`/`.sprx`) should have when module `built` (its built name, maybe
+/// with a path or `.debug_prx`) differs from it only in letter case: the built stem, `file`'s
+/// extension lowercased (SMP repair_module_case_for_source). None when nothing to do.
+fn module_case_target(file: &str, built: &str) -> Option<String> {
+    let built = built.rsplit(['/', '\\']).next()?;
+    let ((stem, ext), (fstem, fext)) = (built.rsplit_once('.')?, file.rsplit_once('.')?);
+    let module = |e: &str| ["prx", "sprx"].iter().any(|m| e.eq_ignore_ascii_case(m));
+    if !(module(ext) || ext.eq_ignore_ascii_case("debug_prx")) || !module(fext) || !stem.eq_ignore_ascii_case(fstem) {
+        return None;
+    }
+    let target = format!("{stem}.{}", fext.to_ascii_lowercase());
+    (target != file).then_some(target)
+}
+
+/// SMP repair_module_case_for_source (sm_scan.c): a `*.prx`/`*.sprx` under `root` whose name differs
+/// from its built name (`module_name`) only in letter case is renamed to it (`module_case_target`):
+/// the loader opens a module by its exact name, and UFS matches case. Only on a writable UFS/BFS
+/// under /data or /mnt/ext0|1 (exFAT ignores case, an image is read-only), never over an existing
+/// file (hard link, then unlink). False (try again next pass) while a module was modified in the
+/// last minute (a copy in flight). Never fails: each rename or error is logged with the title id and path.
+fn repair_module_case(tid: &str, root: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if !["/data", "/mnt/ext0", "/mnt/ext1"].iter().any(|p| root.starts_with(p)) {
+        return true;
+    }
+    let Some(top) = root.to_str().and_then(|r| crate::launch::top_mount(r).ok()) else { return true };
+    if top.rdonly || !matches!(top.fstype.as_str(), "ufs" | "bfs") {
+        return true;
+    }
+    let Ok(dev) = fs::metadata(root).map(|m| m.dev()) else { return true };
+    let modules: Vec<_> = walk(root).into_iter()
+        .filter(|(p, m)| m.is_file() && m.dev() == dev
+            && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("prx") || e.eq_ignore_ascii_case("sprx")))
+        .collect();
+    // mtime only: chmod (fix_access) and a fresh copy set ctime.
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    if modules.iter().any(|(_, m)| (0..60).contains(&(now - m.mtime()))) {
+        return false;
+    }
+    for (path, m) in modules {
+        let (Some(file), Some(dir)) = (path.file_name().and_then(|n| n.to_str()), path.parent()) else { continue };
+        let Some(target) = module_name(&path).and_then(|built| module_case_target(file, &built)) else { continue };
+        // Linked by an earlier run whose unlink failed: both names work, nothing to log each run.
+        if fs::metadata(dir.join(&target)).is_ok_and(|t| t.dev() == m.dev() && t.ino() == m.ino()) {
+            continue;
+        }
+        match fs::hard_link(&path, dir.join(&target)).and_then(|()| fs::remove_file(&path)) {
+            Ok(()) => log!("{tid}: module {} renamed to {target} (its built name)", path.display()),
+            Err(e) => log!("{tid}: module {} not renamed to {target}: {e}", path.display()),
+        }
+    }
+    true
+}
+
+/// `repair_module_case` for a folder game (not an image) and its backport, once per run per
+/// folder, before `check` reads the inputs (so a build sees the repaired names). A folder skipped
+/// for a module in flight is tried again next pass.
+/// ponytail: its own walk besides fix_access's (which runs after the build), and every module's
+/// header is read once per run per folder (no SMP fingerprint memo).
+fn repair_modules(src: &Source) {
+    static DONE_RUN: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let folder = (matches!(src.kind, Kind::Folder(_)) && src.image.is_none()).then_some(&src.path);
+    for root in folder.into_iter().chain(&src.backport) {
+        if !DONE_RUN.lock().unwrap().contains(root) && repair_module_case(&src.title_id, root) {
+            DONE_RUN.lock().unwrap().push(root.clone());
         }
     }
 }
@@ -524,7 +710,8 @@ pub fn inputs(src: &Source, _s: &Settings) -> Vec<PathBuf> {
             }
         }
         Kind::Folder(_) => {
-            v.extend([src.path.join("eboot.bin"), src.path.join("sce_sys/param.json")]);
+            v.push(src.path.join("eboot.bin"));
+            v.push(crate::scan::ci_path(&src.path, "sce_sys/param.json"));
             v.retain(|p| p.exists());
             if let Some(lib) = lib_dir(src) {
                 v.extend(walk(&lib).into_iter().map(|e| e.0));
@@ -945,7 +1132,9 @@ fn wants_playgo_memo(src: &Source, had: &serde_json::Value, state: &mut serde_js
     b.unwrap_or(false)
 }
 
+/// First repairs module name case (`repair_modules`), so the inputs read are the repaired ones.
 pub fn check(src: &Source, s: &Settings) -> Fresh {
+    repair_modules(src);
     let done = dir(&src.title_id).join(DONE);
     let Ok(done_mtime) = fs::metadata(&done).and_then(|m| m.modified()) else { return Fresh::Missing };
     let old: serde_json::Value =
