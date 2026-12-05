@@ -163,6 +163,14 @@ pub fn own_ampr(pkg: &Path) -> Option<bool> {
     Some(r)
 }
 
+/// An internal debug FPKG install (pkg source or installed) whose app.pkg carries its own ampr (the scan's own_ampr memo).
+pub fn own_ampr_of(src: &Source) -> bool {
+    match src.kind {
+        Kind::Installed => src.path.starts_with("/user/app") && own_ampr_known(&src.path.join("app.pkg")),
+        _ => installed_pkg(src) && own_ampr_known(&src.path),
+    }
+}
+
 /// The last own_ampr result for `pkg` (the scan's), without reading it: false when never checked.
 pub fn own_ampr_known(pkg: &Path) -> bool {
     OWN_AMPR_MEMO.get().is_some_and(|m| m.lock().unwrap_or_else(|e| e.into_inner()).get(pkg).is_some_and(|e| e.2))
@@ -589,7 +597,7 @@ fn include_below(path: &Path, include: &[String]) -> bool {
 /// (see `candidates`). `excluded` sources are skipped before claiming a title id. Installed games claim first at rank 0;
 /// `installing` is reserved with no source (`claim_installed`). Patch/DLC .pkg go to `packages`, never `games` or `errors`.
 #[allow(clippy::too_many_arguments)]
-pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: &dyn Fn(&str) -> bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
+pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: &dyn Fn(&str) -> bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool, ng_pkg: &dyn Fn(&str) -> bool) -> ScanResult {
     let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being
     // copied or the title is being installed).
@@ -602,15 +610,16 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
     let installed = crate::installed::list().into_iter()
         .filter(|g| Some(g.title_id.as_str()) != installing)
         .map(|g| {
-            // An internal debug FPKG install with ampr_installed, or whose package carries its own ampr (own_ampr), is a pkg source
-            // (ng pkg mode, see installed_pkg); retail and extended-storage installs stay native.
+            // An internal debug FPKG install that runs ng (ampr_installed, or its package carries its own ampr: own_ampr) is a pkg
+            // source (ng pkg mode, see installed_pkg) only when listed in ng_pkg_on; otherwise it stays installed and gets ng in its
+            // fakelib, which then runs in plain mode (the console decompresses). Retail and extended-storage installs stay native.
             // An unreadable header keeps the last build's kind (no rebuild flip-flop).
             let app_pkg = g.path.join("app.pkg");
             let last_pkg = || crate::cache::stamp_kind(&g.title_id).as_deref() == Some("pkg");
             let debug = g.path.starts_with("/user/app") && crate::installed::debug_of(&app_pkg).unwrap_or_else(last_pkg);
             // Read whatever ampr_installed says: the web's ng_forced and /api/ng refusal use its memo.
             let own = debug && own_ampr(&app_pkg).unwrap_or_else(last_pkg);
-            let as_pkg = debug && (ng_installed(&g.title_id) || own);
+            let as_pkg = debug && (ng_installed(&g.title_id) || own) && ng_pkg(&g.title_id);
             (g.title_id.clone(), Source {
                 drive: crate::storage::drive_of(&g.path),
                 backport: if backports(&g.title_id) { backport_for(owner, roots, &g.title_id) } else { None },

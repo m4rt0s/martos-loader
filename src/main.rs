@@ -58,6 +58,7 @@ fn inputs_key(src: &Source, s: &Settings) -> String {
     k += &format!("|overlay_off={}", s.overlay_off.contains(&src.title_id));
     k += &format!("|pkg_fakelib_off={}", s.pkg_fakelib_off.contains(&src.title_id));
     k += &format!("|backport_on={}", s.backport_on.contains(&src.title_id));
+    k += &format!("|ng_pkg_on={}", s.ng_pkg_on.contains(&src.title_id));
     k += &format!("|ng={}", s.ng_installed(&src.title_id));
     k += &format!("|ampr_off={}", s.ampr_off.contains(&src.title_id));
     for p in cache::inputs(src, s) {
@@ -1146,7 +1147,7 @@ fn main() {
         fan::sync(&state);
         state.busy.store(true, Ordering::SeqCst);
         let roots = storage::scan_roots(&s.scan_paths);
-        let r = scan::scan(&roots, &s.exclude, &s.include, &|t| s.backports && s.backport_on.iter().any(|b| b == t), s.stability_wait_secs, s.scan_depth, install::busy_tid().as_deref(), &|t| s.ng_installed(t));
+        let r = scan::scan(&roots, &s.exclude, &s.include, &|t| s.backports && s.backport_on.iter().any(|b| b == t), s.stability_wait_secs, s.scan_depth, install::busy_tid().as_deref(), &|t| s.ng_installed(t), &|t| s.ng_pkg_on.iter().any(|b| b == t));
         let scan_ms = pass.elapsed().as_millis();
         if state.game_running() || shutdown::stopping() {
             continue;

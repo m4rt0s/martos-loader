@@ -864,14 +864,20 @@ fn injects_ampr(src: &Source, s: &Settings) -> bool {
         Kind::Pkg => true,
         Kind::Folder(Packing::Plain) => s.ng_folder(&src.title_id),
         Kind::Folder(_) => s.inject_ampr,
-        Kind::Installed => s.ng_installed(&src.title_id),
+        Kind::Installed => installed_ng(src, s),
     }
+}
+
+/// An installed game that runs ampr-emu-ng (in plain mode: no kraken.image): ampr_installed for it, or an internal debug FPKG
+/// whose app.pkg carries its own ampr emulator (on the console's AMPR it hangs: The Quarry).
+pub fn installed_ng(src: &Source, s: &Settings) -> bool {
+    src.kind == Kind::Installed && (s.ng_installed(&src.title_id) || crate::scan::own_ampr_of(src))
 }
 
 /// An installed game without ampr_installed: no libSceAmpr.sprx in its fakelib at all, the backport's
 /// included (SMP removes it from an installed PPR package's backport fakelib), so the system's runs.
 fn drops_game_ng(src: &Source, s: &Settings) -> bool {
-    src.kind == Kind::Installed && !s.ng_installed(&src.title_id)
+    src.kind == Kind::Installed && !installed_ng(src, s)
 }
 
 /// libkernel.sprx from the ampr dir would replace the system one for every game: never copied.

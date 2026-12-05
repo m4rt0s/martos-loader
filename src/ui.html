@@ -1638,7 +1638,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     <label class="row"><span class="lbl" data-i18n="addEmulators">Add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators when a game needs them and has none</span><input type="checkbox" id="f_add_emulators"></label>
     <label class="row"><span class="lbl" data-i18n="injectAmpr">Inject ampr-emu-ng into folder games' fakelib (pkg games always get it)</span><input type="checkbox" id="f_inject_ampr"></label>
     <label class="row"><span><span class="lbl" data-i18n="amprInstalled">Use ampr-emu-ng for installed games</span>
-      <span class="hint" data-i18n="amprInstalledHint">On: an installed debug FPKG starts through ampr-emu-ng from its app.pkg; a retail install gets ampr-emu-ng in its libraries. Off: the console's own AMPR. A game's sheet can override it.</span></span>
+      <span class="hint" data-i18n="amprInstalledHint">On: installed games run through ampr-emu-ng and the console still decompresses them (a game&#39;s sheet can switch that off). Off: the console&#39;s own AMPR. A game&#39;s sheet can override it.</span></span>
       <input type="checkbox" id="f_ampr_installed"></label>
     <label class="row"><span class="lbl" data-i18n="amprAutoUpdate">Auto-update ampr-emu-ng (checked once at start)</span><input type="checkbox" id="f_ampr_auto_update"></label>
     <div class="row"><span><span class="lbl" id="amprstatus">ampr-emu-ng</span><span class="hint" id="amprmsg"></span></span><button id="amprupdate" type="button" data-i18n="amprUpdateNow">Update ampr-emu-ng now</button></div>
@@ -1708,8 +1708,11 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
         <span class="hint" data-i18n="playgoHint">Turn off if the game stays on a black screen; turn on if it asks to finish the download.</span></span>
         <input type="checkbox" id="m-playgo"></label>
       <label class="row m-row" id="m-ng-row" hidden><span><span class="lbl" data-i18n="ngLbl">ampr-emu-ng</span>
-        <span class="hint" id="m-ng-hint" data-i18n="ngHint">On: the game runs through ampr-emu-ng (an installed debug FPKG starts from its app.pkg, without the console's license check). Off: the console's own AMPR.</span></span>
+        <span class="hint" id="m-ng-hint" data-i18n="ngHint">On: the game runs through ampr-emu-ng. Off: the console's own AMPR.</span></span>
         <input type="checkbox" id="m-ng"></label>
+      <label class="row m-row" id="m-ngplain-row" hidden><span><span class="lbl" data-i18n="ngPlainLbl">Console decompression</span>
+        <span class="hint" data-i18n="ngPlainHint">On: ampr-emu-ng only redirects reads and the console decompresses the game, leaving the game&#39;s CPU free. Off: ampr-emu-ng reads the app.pkg and decompresses it on the game&#39;s CPU, without the console&#39;s license check.</span></span>
+        <input type="checkbox" id="m-ngplain"></label>
       <label class="row m-row" id="m-pkglib-row" hidden><span><span class="lbl" data-i18n="pkgLibLbl">Game's own fakelib</span>
         <span class="hint" data-i18n="pkgLibHint">Loads the patches that come inside the installed pkg (DLC emulator, its own PlayGo). Turn off only if the game won&#39;t start with them.</span></span>
         <input type="checkbox" id="m-pkglib"></label>
@@ -1822,7 +1825,8 @@ var MSG = {
     moreOpts: 'More options',
     pkgLibLbl: 'Game\'s own fakelib', pkgLibHint: 'Loads the patches that come inside the installed pkg (DLC emulator, its own PlayGo). Turn off only if the game won\'t start with them.',
     gameBpLbl: 'Backport for this game', gameBpHint: 'Uses the backports folder found for this game: its files replace the game\'s at launch. Off by default.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'On: the game runs through ampr-emu-ng (an installed debug FPKG starts from its app.pkg, without the console\'s license check). Off: the console\'s own AMPR.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'On: the game runs through ampr-emu-ng. Off: the console\'s own AMPR.',
+    ngPlainLbl: 'Console decompression', ngPlainHint: 'On: ampr-emu-ng only redirects reads and the console decompresses the game, leaving the game\'s CPU free. Off: ampr-emu-ng reads the app.pkg and decompresses it on the game\'s CPU, without the console\'s license check.',
     ngForcedHint: 'Always on: this installed game carries its own ampr emulator (fakelib/libSceAmpr.sprx inside its package) and runs only through ampr-emu-ng. To run it natively, rebuild the package without the fakelib folder and install it again.',
     ngFolderHint: 'Turn off if the game closes right after the ampr-emu-ng notice.',
     discTitle: 'Launch from the disc', discText: 'Retail copy: it starts only with its disc in the console, from the home screen. Kraken Mount cannot launch it.',
@@ -1942,7 +1946,7 @@ var MSG = {
     keptDelTitle: 'Delete the .pkg of {name}?',
     keptDelText: 'The file {path} is deleted from the drive. The installed game stays. This cannot be undone.',
     amprInstalled: 'Use ampr-emu-ng for installed games',
-    amprInstalledHint: 'On: an installed debug FPKG starts through ampr-emu-ng from its app.pkg; a retail install gets ampr-emu-ng in its libraries. Off: the console\'s own AMPR. A game\'s sheet can override it.',
+    amprInstalledHint: 'On: installed games run through ampr-emu-ng and the console still decompresses them (a game\'s sheet can switch that off). Off: the console\'s own AMPR. A game\'s sheet can override it.',
     kindInstalled: 'Installed',
     badgeInstalled: 'INSTALLED',
     badgeRetail: 'RETAIL',
@@ -2036,7 +2040,8 @@ var MSG = {
     moreOpts: 'Ещё настройки',
     pkgLibLbl: 'Собственная fakelib игры', pkgLibHint: 'Загружает патчи из установленного pkg (эмулятор DLC, собственный PlayGo). Выключайте, только если игра с ними не запускается.',
     gameBpLbl: 'Бэкпорт для этой игры', gameBpHint: 'Использует найденную для этой игры папку backports: её файлы заменяют файлы игры при запуске. По умолчанию выключено.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'Вкл.: игра запускается через ampr-emu-ng (установленный debug FPKG стартует из своего app.pkg, без проверки лицензии консоли). Выкл.: собственный AMPR консоли.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'Вкл.: игра запускается через ampr-emu-ng. Выкл.: собственный AMPR консоли.',
+    ngPlainLbl: 'Распаковка консолью', ngPlainHint: 'Вкл.: ampr-emu-ng только перенаправляет чтение, игру распаковывает консоль, процессор игры свободен. Выкл.: ampr-emu-ng читает app.pkg и распаковывает его на процессоре игры, без проверки лицензии консоли.',
     ngForcedHint: 'Всегда включено: эта установленная игра несёт свой эмулятор ampr (fakelib/libSceAmpr.sprx внутри пакета) и запускается только через ampr-emu-ng. Чтобы запускать её нативно, пересоберите пакет без папки fakelib и установите заново.',
     ngFolderHint: 'Выключите, если игра закрывается сразу после уведомления ampr-emu-ng.',
     discTitle: 'Запуск с диска', discText: 'Розничная копия: запускается только с диском в консоли, с главного экрана. Kraken Mount не может её запустить.',
@@ -2154,7 +2159,7 @@ var MSG = {
     keptDelTitle: 'Удалить .pkg игры {name}?',
     keptDelText: 'Файл {path} будет удалён с диска. Установленная игра останется. Это нельзя отменить.',
     amprInstalled: 'Использовать ampr-emu-ng для установленных игр',
-    amprInstalledHint: 'Вкл.: установленный debug FPKG запускается через ampr-emu-ng из своего app.pkg; розничная установка получает ampr-emu-ng в библиотеки. Выкл.: собственный AMPR консоли. Можно переопределить в карточке игры.',
+    amprInstalledHint: 'Вкл.: установленные игры работают через ampr-emu-ng, а распаковывает их по-прежнему консоль (в карточке игры это можно выключить). Выкл.: собственный AMPR консоли. Можно переопределить в карточке игры.',
     kindInstalled: 'Установленные',
     badgeInstalled: 'УСТАНОВЛЕНА',
     badgeRetail: 'RETAIL',
@@ -2283,7 +2288,8 @@ var MSG = {
     moreOpts: '更多选项',
     pkgLibLbl: '游戏自带的 fakelib', pkgLibHint: '加载已安装 pkg 内附带的补丁（DLC 模拟器、游戏自带的 PlayGo）。仅在游戏因此无法启动时关闭。',
     gameBpLbl: '此游戏的向后移植', gameBpHint: '使用为此游戏找到的 backports 文件夹：启动时其中的文件会替换游戏文件。默认关闭。',
-    ngLbl: 'ampr-emu-ng', ngHint: '开启：游戏通过 ampr-emu-ng 运行（已安装的调试 FPKG 从其 app.pkg 启动，不经过主机的许可证检查）。关闭：使用主机自带的 AMPR。',
+    ngLbl: 'ampr-emu-ng', ngHint: '开启：游戏通过 ampr-emu-ng 运行。关闭：使用主机自带的 AMPR。',
+    ngPlainLbl: '主机解压', ngPlainHint: '开启：ampr-emu-ng 只转发读取，由主机解压游戏，不占用游戏的 CPU。关闭：ampr-emu-ng 读取 app.pkg 并在游戏的 CPU 上解压，不经过主机的许可证检查。',
     ngForcedHint: '始终开启：此已安装游戏自带 ampr 模拟器（包内的 fakelib/libSceAmpr.sprx），只能通过 ampr-emu-ng 运行。若要原生运行，请去掉 fakelib 文件夹重新打包并重新安装。',
     ngFolderHint: '如果游戏在 ampr-emu-ng 通知后立即关闭，请关闭。',
     discTitle: '从光盘启动', discText: '零售版副本：只能在主机中放入光盘后从主屏幕启动。Kraken Mount 无法启动它。',
@@ -2401,7 +2407,7 @@ var MSG = {
     keptDelTitle: '删除 {name} 的 .pkg？',
     keptDelText: '文件 {path} 将从磁盘删除。已安装的游戏保留。此操作无法撤销。',
     amprInstalled: '对已安装的游戏使用 ampr-emu-ng',
-    amprInstalledHint: '开启：已安装的调试 FPKG 通过 ampr-emu-ng 从其 app.pkg 启动；零售版安装会在库中加入 ampr-emu-ng。关闭：使用主机自带的 AMPR。可在游戏详情中单独设置。',
+    amprInstalledHint: '开启：已安装的游戏通过 ampr-emu-ng 运行，仍由主机解压（可在游戏详情中关闭）。关闭：使用主机自带的 AMPR。可在游戏详情中单独设置。',
     kindInstalled: '已安装',
     badgeInstalled: '已安装',
     badgeRetail: '正版',
@@ -2530,7 +2536,8 @@ var MSG = {
     moreOpts: 'Weitere Optionen',
     pkgLibLbl: 'Eigene fakelib des Spiels', pkgLibHint: 'Lädt die Patches, die im installierten pkg mitkommen (DLC-Emulator, eigenes PlayGo). Nur ausschalten, wenn das Spiel damit nicht startet.',
     gameBpLbl: 'Backport für dieses Spiel', gameBpHint: 'Verwendet den für dieses Spiel gefundenen Ordner backports: Seine Dateien ersetzen beim Start die des Spiels. Standardmäßig aus.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'An: Das Spiel läuft über ampr-emu-ng (eine installierte Debug-FPKG startet aus ihrer app.pkg, ohne die Lizenzprüfung der Konsole). Aus: das AMPR der Konsole.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'An: Das Spiel läuft über ampr-emu-ng. Aus: das AMPR der Konsole.',
+    ngPlainLbl: 'Entpacken durch die Konsole', ngPlainHint: 'An: ampr-emu-ng leitet nur Lesezugriffe um, die Konsole entpackt das Spiel und die CPU des Spiels bleibt frei. Aus: ampr-emu-ng liest die app.pkg und entpackt sie auf der CPU des Spiels, ohne die Lizenzprüfung der Konsole.',
     ngForcedHint: 'Immer an: Dieses installierte Spiel bringt einen eigenen ampr-Emulator mit (fakelib/libSceAmpr.sprx im Paket) und läuft nur über ampr-emu-ng. Für den nativen Start das Paket ohne den Ordner fakelib neu erstellen und erneut installieren.',
     ngFolderHint: 'Ausschalten, wenn sich das Spiel direkt nach dem ampr-emu-ng-Hinweis schließt.',
     discTitle: 'Von der Disc starten', discText: 'Retail-Kopie: Sie startet nur mit eingelegter Disc vom Startbildschirm. Kraken Mount kann sie nicht starten.',
@@ -2648,7 +2655,7 @@ var MSG = {
     keptDelTitle: '.pkg von {name} löschen?',
     keptDelText: 'Die Datei {path} wird vom Laufwerk gelöscht. Das installierte Spiel bleibt. Das lässt sich nicht rückgängig machen.',
     amprInstalled: 'ampr-emu-ng für installierte Spiele verwenden',
-    amprInstalledHint: 'An: Eine installierte Debug-FPKG startet über ampr-emu-ng aus ihrer app.pkg; eine Retail-Installation bekommt ampr-emu-ng in ihre Bibliotheken. Aus: das AMPR der Konsole. Pro Spiel im Spielblatt änderbar.',
+    amprInstalledHint: 'An: Installierte Spiele laufen über ampr-emu-ng, entpackt werden sie weiter von der Konsole (im Spielblatt abschaltbar). Aus: das AMPR der Konsole. Pro Spiel im Spielblatt änderbar.',
     kindInstalled: 'Installiert',
     badgeInstalled: 'INSTALLIERT',
     badgeRetail: 'RETAIL',
@@ -2777,7 +2784,8 @@ var MSG = {
     moreOpts: 'Más opciones',
     pkgLibLbl: 'Parches del propio juego (fakelib)', pkgLibHint: 'Carga los parches que trae el pkg instalado (emulador de DLC, su propio PlayGo). Desactívalo solo si el juego no arranca con ellos.',
     gameBpLbl: 'Backport de este juego', gameBpHint: 'Usa la carpeta backports encontrada para este juego: sus archivos sustituyen a los del juego al arrancarlo. Desactivado por defecto.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'Activado: el juego se ejecuta con ampr-emu-ng (un FPKG de depuración instalado arranca desde su app.pkg, sin la comprobación de licencia de la consola). Desactivado: el AMPR de la propia consola.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'Activado: el juego se ejecuta con ampr-emu-ng. Desactivado: el AMPR de la propia consola.',
+    ngPlainLbl: 'Descompresión de la consola', ngPlainHint: 'Activado: ampr-emu-ng solo redirige las lecturas y la consola descomprime el juego, sin gastar CPU del juego. Desactivado: ampr-emu-ng lee el app.pkg y lo descomprime en la CPU del juego, sin la comprobación de licencia de la consola.',
     ngForcedHint: 'Siempre activado: este juego instalado trae su propio emulador ampr (fakelib/libSceAmpr.sprx dentro del paquete) y solo funciona con ampr-emu-ng. Para ejecutarlo de forma nativa, vuelve a crear el paquete sin la carpeta fakelib e instálalo de nuevo.',
     ngFolderHint: 'Desactívalo si el juego se cierra justo después del aviso de ampr-emu-ng.',
     discTitle: 'Inicia desde el disco', discText: 'Copia retail: solo arranca con su disco en la consola, desde la pantalla de inicio. Kraken Mount no puede iniciarla.',
@@ -2895,7 +2903,7 @@ var MSG = {
     keptDelTitle: '¿Borrar el .pkg de {name}?',
     keptDelText: 'El archivo {path} se borra de la unidad. El juego instalado se conserva. No se puede deshacer.',
     amprInstalled: 'Usar ampr-emu-ng en los juegos instalados',
-    amprInstalledHint: 'Activado: un FPKG de depuración instalado arranca con ampr-emu-ng desde su app.pkg; una instalación retail recibe ampr-emu-ng en sus bibliotecas. Desactivado: el AMPR de la consola. Cada juego puede cambiarlo en su ficha.',
+    amprInstalledHint: 'Activado: los juegos instalados van con ampr-emu-ng y la consola sigue descomprimiéndolos (se puede quitar en la ficha del juego). Desactivado: el AMPR de la consola. Cada juego puede cambiarlo en su ficha.',
     kindInstalled: 'Instalados',
     badgeInstalled: 'INSTALADO',
     badgeRetail: 'RETAIL',
@@ -3024,7 +3032,8 @@ var MSG = {
     moreOpts: 'Plus d\'options',
     pkgLibLbl: 'fakelib propre au jeu', pkgLibHint: 'Charge les correctifs fournis dans le pkg installé (émulateur de DLC, son propre PlayGo). Désactivez-le seulement si le jeu ne démarre pas avec.',
     gameBpLbl: 'Backport de ce jeu', gameBpHint: 'Utilise le dossier backports trouvé pour ce jeu : ses fichiers remplacent ceux du jeu au lancement. Désactivé par défaut.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'Activé : le jeu passe par ampr-emu-ng (un FPKG de débogage installé démarre depuis son app.pkg, sans la vérification de licence de la console). Désactivé : l\'AMPR de la console.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'Activé : le jeu passe par ampr-emu-ng. Désactivé : l\'AMPR de la console.',
+    ngPlainLbl: 'Décompression par la console', ngPlainHint: 'Activé : ampr-emu-ng ne fait que rediriger les lectures et la console décompresse le jeu, sans prendre de CPU au jeu. Désactivé : ampr-emu-ng lit l\'app.pkg et le décompresse sur le CPU du jeu, sans la vérification de licence de la console.',
     ngForcedHint: 'Toujours activé : ce jeu installé embarque son propre émulateur ampr (fakelib/libSceAmpr.sprx dans son paquet) et ne fonctionne qu\'avec ampr-emu-ng. Pour le lancer en natif, recréez le paquet sans le dossier fakelib et réinstallez-le.',
     ngFolderHint: 'Désactivez-le si le jeu se ferme juste après la notification ampr-emu-ng.',
     discTitle: 'Lancer depuis le disque', discText: 'Copie retail : elle ne démarre qu\'avec son disque dans la console, depuis l\'écran d\'accueil. Kraken Mount ne peut pas la lancer.',
@@ -3142,7 +3151,7 @@ var MSG = {
     keptDelTitle: 'Supprimer le .pkg de {name} ?',
     keptDelText: 'Le fichier {path} est supprimé du disque. Le jeu installé reste. Action irréversible.',
     amprInstalled: 'Utiliser ampr-emu-ng pour les jeux installés',
-    amprInstalledHint: 'Activé : un FPKG de débogage installé démarre via ampr-emu-ng depuis son app.pkg ; une installation retail reçoit ampr-emu-ng dans ses bibliothèques. Désactivé : l\'AMPR de la console. Modifiable par jeu dans sa fiche.',
+    amprInstalledHint: 'Activé : les jeux installés passent par ampr-emu-ng et la console les décompresse toujours (désactivable dans la fiche du jeu). Désactivé : l\'AMPR de la console. Modifiable par jeu dans sa fiche.',
     kindInstalled: 'Installés',
     badgeInstalled: 'INSTALLÉ',
     badgeRetail: 'RETAIL',
@@ -3271,7 +3280,8 @@ var MSG = {
     moreOpts: 'その他のオプション',
     pkgLibLbl: 'ゲーム同梱の fakelib', pkgLibHint: 'インストール済み pkg に同梱のパッチ（DLC エミュレーター、同梱の PlayGo）を読み込みます。ゲームが起動しない場合のみオフにします。',
     gameBpLbl: 'このゲームのバックポート', gameBpHint: 'このゲーム用に見つかった backports フォルダーを使います。起動時にその中のファイルがゲームのファイルを置き換えます。既定はオフです。',
-    ngLbl: 'ampr-emu-ng', ngHint: 'オン：ゲームは ampr-emu-ng で動作します（インストール済みのデバッグ FPKG は本体のライセンス確認なしに app.pkg から起動します）。オフ：本体の AMPR を使います。',
+    ngLbl: 'ampr-emu-ng', ngHint: 'オン：ゲームは ampr-emu-ng で動作します。オフ：本体の AMPR を使います。',
+    ngPlainLbl: '本体で展開', ngPlainHint: 'オン：ampr-emu-ng は読み込みを転送するだけで、展開は本体が行うため、ゲームの CPU を使いません。オフ：ampr-emu-ng が app.pkg を読み込み、ゲームの CPU で展開します（本体のライセンス確認なし）。',
     ngForcedHint: '常にオン：このインストール済みゲームは独自の ampr エミュレーター（パッケージ内の fakelib/libSceAmpr.sprx）を含むため、ampr-emu-ng でのみ動作します。ネイティブで動かすには、fakelib フォルダーを除いてパッケージを作り直し、再インストールしてください。',
     ngFolderHint: 'ampr-emu-ng の通知の直後にゲームが終了する場合はオフにします。',
     discTitle: 'ディスクから起動', discText: '製品版のコピーです。ディスクを本体に入れた状態でホーム画面からのみ起動できます。Kraken Mount からは起動できません。',
@@ -3389,7 +3399,7 @@ var MSG = {
     keptDelTitle: '{name} の .pkg を削除しますか？',
     keptDelText: 'ファイル {path} がドライブから削除されます。インストール済みのゲームは残ります。元に戻せません。',
     amprInstalled: 'インストール済みのゲームに ampr-emu-ng を使う',
-    amprInstalledHint: 'オン：インストール済みのデバッグ FPKG は ampr-emu-ng で app.pkg から起動し、製品版のインストールはライブラリに ampr-emu-ng が入ります。オフ：本体の AMPR を使います。ゲームごとに詳細画面で変更できます。',
+    amprInstalledHint: 'オン：インストール済みのゲームは ampr-emu-ng で動作し、展開は引き続き本体が行います（ゲームの詳細画面でオフにできます）。オフ：本体の AMPR を使います。ゲームごとに詳細画面で変更できます。',
     kindInstalled: 'インストール済み',
     badgeInstalled: 'インストール済み',
     badgeRetail: '製品版',
@@ -3518,7 +3528,8 @@ var MSG = {
     moreOpts: 'Mais opções',
     pkgLibLbl: 'fakelib do próprio jogo', pkgLibHint: 'Carrega os patches que vêm no pkg instalado (emulador de DLC, o PlayGo do próprio jogo). Desligue só se o jogo não iniciar com eles.',
     gameBpLbl: 'Backport deste jogo', gameBpHint: 'Usa a pasta backports encontrada para este jogo: os arquivos dela substituem os do jogo ao iniciar. Desligado por padrão.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'Ligado: o jogo roda pelo ampr-emu-ng (um FPKG de depuração instalado inicia a partir do seu app.pkg, sem a verificação de licença do console). Desligado: o AMPR do próprio console.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'Ligado: o jogo roda pelo ampr-emu-ng. Desligado: o AMPR do próprio console.',
+    ngPlainLbl: 'Descompressão do console', ngPlainHint: 'Ligado: o ampr-emu-ng só redireciona as leituras e o console descompacta o jogo, sem usar a CPU do jogo. Desligado: o ampr-emu-ng lê o app.pkg e o descompacta na CPU do jogo, sem a verificação de licença do console.',
     ngForcedHint: 'Sempre ligado: este jogo instalado traz o próprio emulador ampr (fakelib/libSceAmpr.sprx dentro do pacote) e só roda pelo ampr-emu-ng. Para rodar de forma nativa, recrie o pacote sem a pasta fakelib e instale-o de novo.',
     ngFolderHint: 'Desligue se o jogo fechar logo após o aviso do ampr-emu-ng.',
     discTitle: 'Inicie pelo disco', discText: 'Cópia retail: só inicia com o disco no console, pela tela inicial. O Kraken Mount não consegue iniciá-la.',
@@ -3636,7 +3647,7 @@ var MSG = {
     keptDelTitle: 'Apagar o .pkg de {name}?',
     keptDelText: 'O arquivo {path} será apagado do drive. O jogo instalado continua. Isso não pode ser desfeito.',
     amprInstalled: 'Usar ampr-emu-ng nos jogos instalados',
-    amprInstalledHint: 'Ligado: um FPKG de depuração instalado inicia pelo ampr-emu-ng a partir do seu app.pkg; uma instalação retail recebe o ampr-emu-ng nas bibliotecas. Desligado: o AMPR do próprio console. Cada jogo pode mudar isso na sua ficha.',
+    amprInstalledHint: 'Ligado: os jogos instalados rodam pelo ampr-emu-ng e o console continua descompactando (dá para desligar na ficha do jogo). Desligado: o AMPR do próprio console. Cada jogo pode mudar isso na sua ficha.',
     kindInstalled: 'Instalados',
     badgeInstalled: 'INSTALADO',
     badgeRetail: 'RETAIL',
@@ -3765,7 +3776,8 @@ var MSG = {
     moreOpts: 'Altre opzioni',
     pkgLibLbl: 'fakelib del gioco', pkgLibHint: 'Carica le patch incluse nel pkg installato (emulatore DLC, il PlayGo del gioco). Disattivalo solo se il gioco non si avvia con esse.',
     gameBpLbl: 'Backport di questo gioco', gameBpHint: 'Usa la cartella backports trovata per questo gioco: i suoi file sostituiscono quelli del gioco all\'avvio. Disattivato per impostazione predefinita.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'Attivo: il gioco usa ampr-emu-ng (un FPKG di debug installato si avvia dal suo app.pkg, senza il controllo della licenza della console). Disattivo: l\'AMPR della console.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'Attivo: il gioco usa ampr-emu-ng. Disattivo: l\'AMPR della console.',
+    ngPlainLbl: 'Decompressione della console', ngPlainHint: 'Attivo: ampr-emu-ng reindirizza solo le letture e la console decomprime il gioco, senza usare la CPU del gioco. Disattivo: ampr-emu-ng legge l\'app.pkg e lo decomprime sulla CPU del gioco, senza il controllo della licenza della console.',
     ngForcedHint: 'Sempre attivo: questo gioco installato include un proprio emulatore ampr (fakelib/libSceAmpr.sprx nel pacchetto) e funziona solo con ampr-emu-ng. Per avviarlo in modo nativo, ricrea il pacchetto senza la cartella fakelib e reinstallalo.',
     ngFolderHint: 'Disattivalo se il gioco si chiude subito dopo l\'avviso di ampr-emu-ng.',
     discTitle: 'Avvia dal disco', discText: 'Copia retail: si avvia solo con il disco nella console, dalla schermata Home. Kraken Mount non può avviarla.',
@@ -3883,7 +3895,7 @@ var MSG = {
     keptDelTitle: 'Eliminare il .pkg di {name}?',
     keptDelText: 'Il file {path} viene eliminato dall\'unità. Il gioco installato resta. Non si può annullare.',
     amprInstalled: 'Usa ampr-emu-ng per i giochi installati',
-    amprInstalledHint: 'Attivo: un FPKG di debug installato si avvia con ampr-emu-ng dal suo app.pkg; un\'installazione retail riceve ampr-emu-ng nelle librerie. Disattivo: l\'AMPR della console. Modificabile per gioco nella sua scheda.',
+    amprInstalledHint: 'Attivo: i giochi installati usano ampr-emu-ng e la console continua a decomprimerli (disattivabile nella scheda del gioco). Disattivo: l\'AMPR della console. Modificabile per gioco nella sua scheda.',
     kindInstalled: 'Installati',
     badgeInstalled: 'INSTALLATO',
     badgeRetail: 'RETAIL',
@@ -4012,7 +4024,8 @@ var MSG = {
     moreOpts: '더 많은 옵션',
     pkgLibLbl: '게임 자체 fakelib', pkgLibHint: '설치된 pkg에 들어 있는 패치(DLC 에뮬레이터, 게임 자체 PlayGo)를 불러옵니다. 게임이 시작되지 않을 때만 끄세요.',
     gameBpLbl: '이 게임의 백포트', gameBpHint: '이 게임에서 찾은 backports 폴더를 사용합니다. 시작할 때 그 안의 파일이 게임 파일을 대체합니다. 기본값은 꺼짐입니다.',
-    ngLbl: 'ampr-emu-ng', ngHint: '켜면 게임이 ampr-emu-ng로 실행됩니다(설치된 디버그 FPKG는 콘솔의 라이선스 확인 없이 app.pkg에서 시작). 끄면 콘솔 자체 AMPR을 사용합니다.',
+    ngLbl: 'ampr-emu-ng', ngHint: '켜면 게임이 ampr-emu-ng로 실행됩니다. 끄면 콘솔 자체 AMPR을 사용합니다.',
+    ngPlainLbl: '콘솔 압축 해제', ngPlainHint: '켜면 ampr-emu-ng는 읽기만 전달하고 압축 해제는 콘솔이 하므로 게임의 CPU를 쓰지 않습니다. 끄면 ampr-emu-ng가 app.pkg를 읽어 게임의 CPU에서 압축을 풉니다(콘솔 라이선스 확인 없음).',
     ngForcedHint: '항상 켜짐: 이 설치된 게임은 자체 ampr 에뮬레이터(패키지 안의 fakelib/libSceAmpr.sprx)를 포함하므로 ampr-emu-ng로만 실행됩니다. 네이티브로 실행하려면 fakelib 폴더를 빼고 패키지를 다시 만든 뒤 다시 설치하세요.',
     ngFolderHint: 'ampr-emu-ng 알림 직후 게임이 종료되면 끄세요.',
     discTitle: '디스크로 실행', discText: '정식판 사본: 콘솔에 디스크를 넣은 상태에서 홈 화면으로만 실행됩니다. Kraken Mount로는 실행할 수 없습니다.',
@@ -4130,7 +4143,7 @@ var MSG = {
     keptDelTitle: '{name}의 .pkg를 삭제할까요?',
     keptDelText: '파일 {path}이(가) 드라이브에서 삭제됩니다. 설치된 게임은 남습니다. 되돌릴 수 없습니다.',
     amprInstalled: '설치된 게임에 ampr-emu-ng 사용',
-    amprInstalledHint: '켜면 설치된 디버그 FPKG는 ampr-emu-ng로 app.pkg에서 시작되고, 정식판 설치는 라이브러리에 ampr-emu-ng가 들어갑니다. 끄면 콘솔 자체 AMPR로 실행됩니다. 게임별로 상세 화면에서 바꿀 수 있습니다.',
+    amprInstalledHint: '켜면 설치된 게임이 ampr-emu-ng로 실행되고 압축 해제는 계속 콘솔이 합니다(게임 상세 화면에서 끌 수 있음). 끄면 콘솔 자체 AMPR로 실행됩니다. 게임별로 상세 화면에서 바꿀 수 있습니다.',
     kindInstalled: '설치됨',
     badgeInstalled: '설치됨',
     badgeRetail: '정품',
@@ -4259,7 +4272,8 @@ var MSG = {
     moreOpts: 'مزيد من الخيارات',
     pkgLibLbl: 'fakelib الخاصة باللعبة', pkgLibHint: 'يحمّل التصحيحات الموجودة داخل حزمة pkg المثبتة (محاكي المحتوى الإضافي، PlayGo الخاص باللعبة). أوقفه فقط إذا لم تبدأ اللعبة معها.',
     gameBpLbl: 'المنفذ الخلفي لهذه اللعبة', gameBpHint: 'يستخدم مجلد backports الموجود لهذه اللعبة: تحل ملفاته محل ملفات اللعبة عند التشغيل. متوقف افتراضيًا.',
-    ngLbl: 'ampr-emu-ng', ngHint: 'عند التشغيل: تعمل اللعبة عبر ampr-emu-ng (تبدأ حزمة FPKG التجريبية المثبّتة من ملف app.pkg الخاص بها دون فحص ترخيص الجهاز). عند الإيقاف: نظام AMPR الخاص بالجهاز.',
+    ngLbl: 'ampr-emu-ng', ngHint: 'عند التشغيل: تعمل اللعبة عبر ampr-emu-ng. عند الإيقاف: نظام AMPR الخاص بالجهاز.',
+    ngPlainLbl: 'فك الضغط بواسطة الجهاز', ngPlainHint: 'عند التشغيل: يكتفي ampr-emu-ng بإعادة توجيه القراءة ويفك الجهاز ضغط اللعبة دون استهلاك معالج اللعبة. عند الإيقاف: يقرأ ampr-emu-ng ملف app.pkg ويفك ضغطه على معالج اللعبة دون فحص ترخيص الجهاز.',
     ngForcedHint: 'مفعّل دائمًا: هذه اللعبة المثبّتة تحمل محاكي ampr خاصًا بها (fakelib/libSceAmpr.sprx داخل الحزمة) ولا تعمل إلا عبر ampr-emu-ng. لتشغيلها أصليًا، أعد بناء الحزمة بدون مجلد fakelib ثم ثبّتها من جديد.',
     ngFolderHint: 'أوقفه إذا أُغلقت اللعبة مباشرةً بعد إشعار ampr-emu-ng.',
     discTitle: 'شغّلها من القرص', discText: 'نسخة تجارية: لا تعمل إلا وقرصها في الجهاز، من الشاشة الرئيسية. لا يستطيع Kraken Mount تشغيلها.',
@@ -4377,7 +4391,7 @@ var MSG = {
     keptDelTitle: 'حذف ملف .pkg الخاص بـ {name}؟',
     keptDelText: 'سيُحذف الملف {path} من القرص. تبقى اللعبة المثبّتة. لا يمكن التراجع عن ذلك.',
     amprInstalled: 'استخدام ampr-emu-ng للألعاب المثبّتة',
-    amprInstalledHint: 'عند التشغيل: تبدأ حزمة FPKG التجريبية المثبّتة عبر ampr-emu-ng من ملف app.pkg، وتحصل النسخة التجارية المثبّتة على ampr-emu-ng في مكتباتها. عند الإيقاف: نظام AMPR الخاص بالجهاز. يمكن تغييره لكل لعبة من صفحتها.',
+    amprInstalledHint: 'عند التشغيل: تعمل الألعاب المثبّتة عبر ampr-emu-ng ويواصل الجهاز فك ضغطها (يمكن إيقاف ذلك من صفحة اللعبة). عند الإيقاف: نظام AMPR الخاص بالجهاز. يمكن تغيير ذلك لكل لعبة من صفحتها.',
     kindInstalled: 'المثبّتة',
     badgeInstalled: 'مثبّتة',
     badgeRetail: 'أصلية',
@@ -6173,8 +6187,8 @@ function renderModal() {
   $('m-playgo-row').hidden = retail || !(g.playgo === true || g.playgo_off) || (g.kind !== 'pkg' && !!g.overlay_off);
   if (!pg._busy) pg.checked = !g.playgo_off;
   pg.disabled = !!pg._busy || g.status === 'duplicate' || g.status === 'building';
-  // The game's own fakelib (installed debug FPKG only) and backport switches: null hides them.
-  [['m-pkglib', 'pkg_fakelib_off'], ['m-bp', 'backport_off']].forEach(function (x) {
+  // Console decompression (ng plain mode), the game's own fakelib (installed debug FPKG only) and backport switches: null hides them.
+  [['m-ngplain', 'ng_plain_off'], ['m-pkglib', 'pkg_fakelib_off'], ['m-bp', 'backport_off']].forEach(function (x) {
     var box = $(x[0]), off = g[x[1]];
     $(x[0] + '-row').hidden = retail || off === null || off === undefined;
     if (!box._busy) box.checked = !off;
@@ -6363,6 +6377,7 @@ $('m-panel').addEventListener('scroll', updateMore);
 window.addEventListener('resize', updateMore);
 $('m-more').onclick = function () { var pn = $('m-panel'); pn.scrollTop = pn.scrollHeight; };
 $('m-pkglib').onchange = function () { postSwitch(this, 'pkgfakelib', 'pkg_fakelib_off'); };
+$('m-ngplain').onchange = function () { postSwitch(this, 'ngplain', 'ng_plain_off'); };
 $('m-bp').onchange = function () { postSwitch(this, 'backport', 'backport_off'); };
 $('m-delete').onclick = function () {
   var g = openTid && findGame(openTid);
