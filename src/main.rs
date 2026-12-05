@@ -56,6 +56,7 @@ fn inputs_key(src: &Source, s: &Settings) -> String {
     let mut k = cache::stamp(src, s).to_string();
     k += &format!("|playgo_off={}", s.playgo_off.contains(&src.title_id));
     k += &format!("|overlay_off={}", s.overlay_off.contains(&src.title_id));
+    k += &format!("|pkg_fakelib_off={}", s.pkg_fakelib_off.contains(&src.title_id));
     k += &format!("|ng={}", s.ng_installed(&src.title_id));
     k += &format!("|ampr_off={}", s.ampr_off.contains(&src.title_id));
     for p in cache::inputs(src, s) {

@@ -796,6 +796,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
             no_content()
         }
         ("POST", p) if p.starts_with("/api/playgo/") => post_playgo(state, &p["/api/playgo/".len()..], body),
+        ("POST", p) if p.starts_with("/api/pkgfakelib/") => post_title_switch(state, &p["/api/pkgfakelib/".len()..], body, "pkg fakelib", true, |s| &mut s.pkg_fakelib_off),
         ("POST", p) if p.starts_with("/api/ng/") => post_ng(state, &p["/api/ng/".len()..], body),
         ("POST", p) if p.starts_with("/api/v1/") => v1(state, &p["/api/v1/".len()..], body),
         ("POST", p) if p.starts_with("/api/rebuild/") => rebuild(state, &p["/api/rebuild/".len()..]),
@@ -891,6 +892,9 @@ fn post_settings(state: &Arc<State>, body: &[u8]) -> Reply {
     if v.get("ampr_off").is_none() {
         s.ampr_off.clone_from(&file.ampr_off);
     }
+    if v.get("pkg_fakelib_off").is_none() {
+        s.pkg_fakelib_off.clone_from(&file.pkg_fakelib_off);
+    }
     let sent_overlay = v.get("overlay_off").is_some();
     if !sent_overlay {
         s.overlay_off.clone_from(&file.overlay_off);
@@ -946,6 +950,24 @@ fn post_playgo(state: &State, tid: &str, body: &[u8]) -> Reply {
         return reply(500, "text/plain", e.to_string());
     }
     log!("{tid}: PlayGo stub {}", if off { "off" } else { "on" });
+    no_content()
+}
+
+/// POST /api/pkgfakelib/<TID> (pkg_fakelib_off), body `on` or `off`.
+/// `off_list`: the list holds the titles switched off (else the ones switched on).
+fn post_title_switch(state: &State, tid: &str, body: &[u8], what: &str, off_list: bool, list: fn(&mut Settings) -> &mut Vec<String>) -> Reply {
+    if !crate::scan::valid_tid(tid) || state.source(tid).is_none() {
+        return not_found();
+    }
+    let on = match body {
+        b"on" => true,
+        b"off" => false,
+        _ => return reply(400, "text/plain", "expected on or off"),
+    };
+    if let Err(e) = change_settings(state, &format!("{tid}: {what}"), |s| set_member(list(s), tid, on != off_list)) {
+        return reply(500, "text/plain", e.to_string());
+    }
+    log!("{tid}: {what} {}", if on { "on" } else { "off" });
     no_content()
 }
 
@@ -1158,6 +1180,8 @@ fn api_state(state: &State) -> Vec<u8> {
         v["source_present"] = present.into();
         // As cache.rs: a pkg source keeps its fakelib whatever overlay_off says.
         v["overlay_off"] = (g.src.kind != Kind::Pkg && overlay_off.contains(&g.src.title_id)).into();
+        // The game sheet's pkg fakelib switch: internal debug FPKG installs only (null on the others).
+        v["pkg_fakelib_off"] = crate::cache::pkg_fakelib_switch(&g.src).then(|| settings.pkg_fakelib_off.contains(&g.src.title_id)).into();
         v
     }).collect();
     let all = storage::drives();
