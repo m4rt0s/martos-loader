@@ -809,6 +809,16 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p { color: var(--accen
 }
 /* The band under the name: the scrim fades the art in, the label backdrop guarantees contrast. */
 .info { padding-top: var(--space-2); background: var(--label-bg); -webkit-transition: background-color var(--dur) var(--ease-out); transition: background-color var(--dur) var(--ease-out); }
+/* Tiles: the name sits on a solid strip below the square art (the whole cover shows, the text reads on any art). */
+.card .cover { bottom: auto; height: 0; padding-bottom: 100%; }
+.card .cover:after { display: none; }
+.card .info { position: relative; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--surface-2); }
+/* Up to two lines of name: the same height on every tile, so rows stay aligned. */
+.card .info h3 { color: var(--ink); font-size: 0.95rem; line-height: 1.25; white-space: normal; height: 2.5em;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.card .info p { margin-top: var(--space-1); color: var(--muted); opacity: 1; font-size: 0.9rem; }
+/* The type: a small tag in the art's corner, over as little of the cover as it can. */
+.card .badge { top: var(--space-1); left: var(--space-1); padding: 0.05rem 0.35rem; font-size: 0.68rem; letter-spacing: 0.04em; }
 .empty { padding: var(--space-8) 0; text-align: center; color: var(--muted); }
 .empty p { margin-top: var(--space-2); }
 .empty code { color: var(--ink); font-family: var(--font-mono); }
@@ -1440,7 +1450,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       <h2 data-i18n="backportsTab">Backports</h2>
       <button class="small danger" id="bpall" type="button" data-i18n="bpDeleteAll">Delete all</button>
     </div>
-    <p class="bphint" id="bphint" data-i18n="bpHint" data-args="dir=backports/&lt;TID&gt;" data-wrap="dir=code">Folders in backports/&lt;TID&gt; of a scan root replace the game's files at launch.</p>
+    <p class="bphint" id="bphint" data-i18n="bpHint" data-args="dir=backports" data-wrap="dir=code">A folder named after a game's ID (e.g. PPSA08330) inside a backports folder of a scan root replaces that game's files at launch.</p>
     <div class="banner warn" id="bpoff" data-i18n="bpOff">Backports are off in Settings: none of these are applied.</div>
     <div class="group" id="bplist"></div>
     <p class="dstats" id="bpempty" hidden data-i18n="bpNone">No backports found.</p>
@@ -1906,7 +1916,7 @@ var MSG = {
     hideTitle: 'Hide {name}?', hideText: 'It leaves the home screen and the library. Its files stay at {path}; Unhide it from the Hidden screen.',
     backportsTab: 'Backports', bpDeleteAll: 'Delete all', bpNone: 'No backports found.',
     kindImages: 'Images',
-    bpHint: 'Folders in {dir} of a scan root replace the game\'s files at launch.',
+    bpHint: 'A folder named after a game\'s ID (e.g. PPSA08330) inside a {dir} folder of a scan root replaces that game\'s files at launch.',
     bpOff: 'Backports are off in Settings: none of these are applied.',
     bpApplied: 'Applied', bpPending: 'Applies on next build', bpOffState: 'Off',
     bpDelTitle: 'Delete the backport of {name}?', bpDelText: 'The folder {path} is deleted from the drive and the game\'s cache is rebuilt without it. This cannot be undone.',
@@ -2118,7 +2128,7 @@ var MSG = {
     hideTitle: 'Скрыть {name}?', hideText: 'Игра пропадёт с главного экрана и из библиотеки. Её файлы останутся в {path}; вернуть её можно в разделе «Скрытые».',
     backportsTab: 'Бэкпорты', bpDeleteAll: 'Удалить все', bpNone: 'Бэкпорты не найдены.',
     kindImages: 'Образы',
-    bpHint: 'Папки {dir} в корне сканирования при запуске заменяют файлы игры.',
+    bpHint: 'Папка с ID игры (например, PPSA08330) внутри папки {dir} в корне сканирования заменяет файлы этой игры при запуске.',
     bpOff: 'Бэкпорты выключены в настройках: ни один из них не применяется.',
     bpApplied: 'Применён', bpPending: 'Применится при следующей сборке', bpOffState: 'Выключен',
     bpDelTitle: 'Удалить бэкпорт {name}?', bpDelText: 'Папка {path} будет удалена с накопителя, а кеш игры пересобран без неё. Это нельзя отменить.',
@@ -2365,7 +2375,7 @@ var MSG = {
     hideTitle: '隐藏 {name}？', hideText: '它将从主屏幕和游戏库中移除。其文件仍保留在 {path}；可在“已隐藏”页面取消隐藏。',
     backportsTab: '向下移植', bpDeleteAll: '全部删除', bpNone: '未找到向下移植。',
     kindImages: '镜像',
-    bpHint: '扫描根目录中 {dir} 下的文件夹会在启动时替换游戏文件。',
+    bpHint: '扫描根目录的 {dir} 文件夹中，以游戏 ID 命名的文件夹（例如 PPSA08330）会在启动时替换该游戏的文件。',
     bpOff: '设置中已关闭向下移植：以下内容均不会应用。',
     bpApplied: '已应用', bpPending: '下次构建时应用', bpOffState: '已关闭',
     bpDelTitle: '删除 {name} 的向下移植？', bpDelText: '将从驱动器删除文件夹 {path}，并在不含它的情况下重建游戏缓存。此操作无法撤销。',
@@ -2612,7 +2622,7 @@ var MSG = {
     hideTitle: '{name} ausblenden?', hideText: 'Es verschwindet vom Startbildschirm und aus der Bibliothek. Seine Dateien bleiben unter {path}; einblenden können Sie es im Bereich Ausgeblendet.',
     backportsTab: 'Backports', bpDeleteAll: 'Alle löschen', bpNone: 'Keine Backports gefunden.',
     kindImages: 'Images',
-    bpHint: 'Ordner in {dir} eines Scan-Stammverzeichnisses ersetzen beim Start die Dateien des Spiels.',
+    bpHint: 'Ein Ordner mit der ID eines Spiels (z. B. PPSA08330) im Ordner {dir} eines Scan-Stammverzeichnisses ersetzt beim Start die Dateien dieses Spiels.',
     bpOff: 'Backports sind in den Einstellungen aus: keiner davon wird angewendet.',
     bpApplied: 'Angewendet', bpPending: 'Wird beim nächsten Erstellen angewendet', bpOffState: 'Aus',
     bpDelTitle: 'Backport von {name} löschen?', bpDelText: 'Der Ordner {path} wird vom Laufwerk gelöscht und der Cache des Spiels ohne ihn neu erstellt. Das lässt sich nicht rückgängig machen.',
@@ -2859,7 +2869,7 @@ var MSG = {
     hideTitle: '¿Ocultar {name}?', hideText: 'Sale de la pantalla de inicio y de la biblioteca. Sus archivos siguen en {path}; puedes mostrarlo de nuevo en la pantalla Ocultos.',
     backportsTab: 'Backports', bpDeleteAll: 'Eliminar todos', bpNone: 'No se encontraron backports.',
     kindImages: 'Imágenes',
-    bpHint: 'Las carpetas de {dir} en una raíz de escaneo reemplazan los archivos del juego al iniciarlo.',
+    bpHint: 'Una carpeta con el ID de un juego (p. ej. PPSA08330) dentro de la carpeta {dir} de una ruta de escaneo sustituye archivos de ese juego al arrancarlo.',
     bpOff: 'Los backports están desactivados en Ajustes: no se aplica ninguno.',
     bpApplied: 'Aplicado', bpPending: 'Se aplica en la próxima creación', bpOffState: 'Desactivado',
     bpDelTitle: '¿Eliminar el backport de {name}?', bpDelText: 'La carpeta {path} se eliminará de la unidad y la caché del juego se recreará sin ella. No se puede deshacer.',
@@ -3106,7 +3116,7 @@ var MSG = {
     hideTitle: 'Masquer {name} ?', hideText: 'Il quitte l\'écran d\'accueil et la bibliothèque. Ses fichiers restent dans {path} ; réaffichez-le depuis l\'écran Masqués.',
     backportsTab: 'Backports', bpDeleteAll: 'Tout supprimer', bpNone: 'Aucun backport trouvé.',
     kindImages: 'Images',
-    bpHint: 'Les dossiers de {dir} d\'une racine d\'analyse remplacent les fichiers du jeu au lancement.',
+    bpHint: 'Un dossier portant l\'ID d\'un jeu (p. ex. PPSA08330) dans le dossier {dir} d\'une racine d\'analyse remplace les fichiers de ce jeu au lancement.',
     bpOff: 'Les backports sont désactivés dans les Paramètres : aucun n\'est appliqué.',
     bpApplied: 'Appliqué', bpPending: 'Appliqué à la prochaine création', bpOffState: 'Désactivé',
     bpDelTitle: 'Supprimer le backport de {name} ?', bpDelText: 'Le dossier {path} sera supprimé du disque et le cache du jeu recréé sans lui. Action irréversible.',
@@ -3353,7 +3363,7 @@ var MSG = {
     hideTitle: '{name} を非表示にしますか？', hideText: 'ホーム画面とライブラリから外れます。ファイルは {path} に残ります。「非表示」画面から再表示できます。',
     backportsTab: 'バックポート', bpDeleteAll: 'すべて削除', bpNone: 'バックポートが見つかりません。',
     kindImages: 'イメージ',
-    bpHint: 'スキャンルートの {dir} にあるフォルダーが、起動時にゲームのファイルを置き換えます。',
+    bpHint: 'スキャンルートの {dir} フォルダー内にある、ゲーム ID 名のフォルダー（例: PPSA08330）が、起動時にそのゲームのファイルを置き換えます。',
     bpOff: '設定でバックポートがオフになっています: どれも適用されません。',
     bpApplied: '適用済み', bpPending: '次回の作成時に適用', bpOffState: 'オフ',
     bpDelTitle: '{name} のバックポートを削除しますか？', bpDelText: 'フォルダー {path} をドライブから削除し、それを除いてゲームのキャッシュを再作成します。元に戻せません。',
@@ -3600,7 +3610,7 @@ var MSG = {
     hideTitle: 'Ocultar {name}?', hideText: 'Ele sai da tela inicial e da biblioteca. Os arquivos continuam em {path}; reexiba-o na tela Ocultos.',
     backportsTab: 'Backports', bpDeleteAll: 'Excluir todos', bpNone: 'Nenhum backport encontrado.',
     kindImages: 'Imagens',
-    bpHint: 'Pastas em {dir} de uma raiz de escaneamento substituem os arquivos do jogo ao iniciar.',
+    bpHint: 'Uma pasta com o ID de um jogo (ex.: PPSA08330) dentro da pasta {dir} de uma raiz de escaneamento substitui os arquivos desse jogo ao iniciar.',
     bpOff: 'Os backports estão desativados nas Configurações: nenhum deles é aplicado.',
     bpApplied: 'Aplicado', bpPending: 'Aplicado na próxima criação', bpOffState: 'Desativado',
     bpDelTitle: 'Excluir o backport de {name}?', bpDelText: 'A pasta {path} será excluída da unidade e o cache do jogo será recriado sem ela. Não é possível desfazer.',
@@ -3847,7 +3857,7 @@ var MSG = {
     hideTitle: 'Nascondere {name}?', hideText: 'Esce dalla schermata Home e dalla libreria. I suoi file restano in {path}; puoi mostrarlo di nuovo dalla schermata Nascosti.',
     backportsTab: 'Backport', bpDeleteAll: 'Elimina tutti', bpNone: 'Nessun backport trovato.',
     kindImages: 'Immagini',
-    bpHint: 'Le cartelle in {dir} di una radice di scansione sostituiscono i file del gioco all\'avvio.',
+    bpHint: 'Una cartella con l\'ID di un gioco (es. PPSA08330) nella cartella {dir} di una radice di scansione sostituisce i file di quel gioco all\'avvio.',
     bpOff: 'I backport sono disattivati nelle Impostazioni: nessuno viene applicato.',
     bpApplied: 'Applicato', bpPending: 'Si applica alla prossima creazione', bpOffState: 'Disattivato',
     bpDelTitle: 'Eliminare il backport di {name}?', bpDelText: 'La cartella {path} verrà eliminata dall\'unità e la cache del gioco ricreata senza di essa. L\'operazione non è reversibile.',
@@ -4094,7 +4104,7 @@ var MSG = {
     hideTitle: '{name}을(를) 숨길까요?', hideText: '홈 화면과 라이브러리에서 빠집니다. 파일은 {path}에 남아 있으며, 숨김 화면에서 숨김 해제할 수 있습니다.',
     backportsTab: '백포트', bpDeleteAll: '모두 삭제', bpNone: '백포트를 찾을 수 없습니다.',
     kindImages: '이미지',
-    bpHint: '스캔 루트의 {dir} 폴더가 실행 시 게임 파일을 대체합니다.',
+    bpHint: '스캔 루트의 {dir} 폴더 안에 게임 ID로 된 폴더(예: PPSA08330)가 있으면 실행 시 그 게임의 파일을 대체합니다.',
     bpOff: '설정에서 백포트가 꺼져 있어 아무것도 적용되지 않습니다.',
     bpApplied: '적용됨', bpPending: '다음 생성 시 적용', bpOffState: '꺼짐',
     bpDelTitle: '{name}의 백포트를 삭제할까요?', bpDelText: '{path} 폴더가 드라이브에서 삭제되고 게임 캐시가 그 폴더 없이 다시 생성됩니다. 되돌릴 수 없습니다.',
@@ -4341,7 +4351,7 @@ var MSG = {
     hideTitle: 'إخفاء {name}؟', hideText: 'ستختفي من الشاشة الرئيسية والمكتبة. تبقى ملفاتها في {path}؛ أظهرها من قسم المخفية.',
     backportsTab: 'الباكبورت', bpDeleteAll: 'حذف الكل', bpNone: 'لم يُعثر على باكبورت.',
     kindImages: 'الصور',
-    bpHint: 'تستبدل المجلدات في {dir} ضمن جذر المسح ملفات اللعبة عند التشغيل.',
+    bpHint: 'المجلد الذي يحمل معرّف لعبة (مثل PPSA08330) داخل مجلد {dir} في جذر المسح يستبدل ملفات تلك اللعبة عند التشغيل.',
     bpOff: 'الباكبورت متوقف في الإعدادات: لا يُطبَّق أي منها.',
     bpApplied: 'مُطبَّق', bpPending: 'يُطبَّق في الإنشاء التالي', bpOffState: 'متوقف',
     bpDelTitle: 'حذف باكبورت {name}؟', bpDelText: 'سيُحذف المجلد {path} من المحرك وتُعاد إنشاء الذاكرة المؤقتة للعبة بدونه. لا يمكن التراجع عن ذلك.',
@@ -6005,7 +6015,9 @@ function updateCard(c, g) {
   var name = gameName(g), status = LABEL[g.status] ? g.status : 'pending', label = statusLabel(status);
   setText(c.name, name);
   c.name.title = name;
-  setText(c.sub, gameSub(g));
+  // The title id under the name (the version is on the sheet); the type is the corner tag.
+  setText(c.sub, g.title_id);
+  c.sub.title = gameSub(g);
   setBadges(c.cover, g);
   c.el.classList.toggle('img', !!g.image);
   c.el.setAttribute('aria-label', t(isRunning(g) ? 'cardAriaRunning' : 'cardAria', { name: name, type: badgeText(g), status: label }));
