@@ -26,6 +26,9 @@ pub struct Settings {
     pub playgo_off: Vec<String>,
     /// Title ids that get an empty fakelib/ (no overlay at launch: no game fakelib, ampr-emu-ng or emulators).
     pub overlay_off: Vec<String>,
+    /// Title ids of internal debug FPKG installs whose app.pkg fakelib2/fakelib does not go into the cache's fakelib/
+    /// (by default it does, as SMP uses /app0/fakelib).
+    pub pkg_fakelib_off: Vec<String>,
     /// Title ids of plain folder games that get no ampr-emu-ng even with inject_ampr (their own fakelib
     /// and the emulators stay). zstd and LZ4 folders and pkg games always get it: they cannot start
     /// without it. Per title: `ng_folder`.
@@ -123,6 +126,7 @@ impl Default for Settings {
             add_emulators: true,
             playgo_off: Vec::new(),
             overlay_off: Vec::new(),
+            pkg_fakelib_off: Vec::new(),
             ampr_off: Vec::new(),
             ampr_auto_update: true,
             backports: true,
@@ -166,6 +170,7 @@ const HELP: &[(&str, &str)] = &[
     ("add_emulators", "true = add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators to a game's fakelib when it needs them and ships none (a change only refreshes fakelib/)"),
     ("playgo_off", "title ids that get no bundled PlayGo stub (pgo_stub): not added, not upgraded; a libScePlayGo.sprx the game ships stays (a change only refreshes fakelib/)"),
     ("overlay_off", "title ids (folder and installed games; a pkg game keeps its overlay) that get no fakelib overlay at launch: not the game's fakelib/, not ampr-emu-ng, not the emulators (a change only refreshes fakelib/)"),
+    ("pkg_fakelib_off", "title ids of internal debug FPKG installs whose app.pkg fakelib/ is not put in the overlay (by default it is: dlc_emu, a release PlayGo stub; a change rebuilds the cache)"),
     ("ampr_off", "title ids of plain folder games that get no ampr-emu-ng even with inject_ampr; their own fakelib/ and the emulators stay (zstd/LZ4 folders and pkg games always get it; a change only refreshes fakelib/)"),
     ("ampr_auto_update", "true = once per start, download a newer ampr-emu-ng release from GitHub (a hand-placed libSceAmpr.sprx is kept)"),
     ("backports", "true = apply backports/<TID>* from the game's scan root, then the other roots, then /data/homebrew"),
@@ -258,6 +263,12 @@ fn set(s: &mut Settings, key: &str, v: &str) -> Result<(), String> {
             }
         }
         "overlay_off" => return Err(format!("expected a title id like PPSA01556, got {v:?}")),
+        "pkg_fakelib_off" if crate::scan::valid_tid(v) => {
+            if !s.pkg_fakelib_off.iter().any(|t| t == v) {
+                s.pkg_fakelib_off.push(v.to_string());
+            }
+        }
+        "pkg_fakelib_off" => return Err(format!("expected a title id like PPSA01556, got {v:?}")),
         "ampr_off" if crate::scan::valid_tid(v) => {
             if !s.ampr_off.iter().any(|t| t == v) {
                 s.ampr_off.push(v.to_string());
@@ -458,6 +469,8 @@ fn parse(text: &str) -> Settings {
                 s.playgo_off.clear(); // a later playgo_off line replaces an earlier one
             } else if k == "overlay_off" {
                 s.overlay_off.clear();
+            } else if k == "pkg_fakelib_off" {
+                s.pkg_fakelib_off.clear();
             } else if k == "ampr_installed_on" {
                 s.ampr_installed_on.clear();
             } else if k == "ampr_installed_off" {
@@ -525,6 +538,10 @@ fn render(s: &Settings) -> String {
             "overlay_off" => {
                 let items: Vec<String> = s.overlay_off.iter().map(|t| toml_quote(t)).collect();
                 out += &format!("overlay_off = [{}]\n", items.join(", "));
+            }
+            "pkg_fakelib_off" => {
+                let items: Vec<String> = s.pkg_fakelib_off.iter().map(|t| toml_quote(t)).collect();
+                out += &format!("pkg_fakelib_off = [{}]\n", items.join(", "));
             }
             "ampr_off" => {
                 let items: Vec<String> = s.ampr_off.iter().map(|t| toml_quote(t)).collect();
@@ -633,6 +650,7 @@ pub fn to_json(s: &Settings) -> Value {
         "add_emulators": s.add_emulators,
         "playgo_off": s.playgo_off,
         "overlay_off": s.overlay_off,
+        "pkg_fakelib_off": s.pkg_fakelib_off,
         "ampr_off": s.ampr_off,
         "ampr_auto_update": s.ampr_auto_update,
         "backports": s.backports,
@@ -668,8 +686,8 @@ pub fn from_json(v: &Value) -> Result<Settings, String> {
     let mut s = Settings::default();
     for (k, val) in obj {
         let vals: Vec<&Value> = match (k.as_str(), val) {
-            ("scanpath" | "exclude" | "include" | "playgo_off" | "overlay_off" | "ampr_installed_on" | "ampr_installed_off" | "ampr_off" | "fan_games" | "image_sector", Value::Array(a)) => a.iter().collect(),
-            ("scanpath" | "exclude" | "include" | "playgo_off" | "overlay_off" | "ampr_installed_on" | "ampr_installed_off" | "ampr_off" | "fan_games" | "image_sector", _) => return Err(format!("{k}: expected an array of strings")),
+            ("scanpath" | "exclude" | "include" | "playgo_off" | "overlay_off" | "pkg_fakelib_off" | "ampr_installed_on" | "ampr_installed_off" | "ampr_off" | "fan_games" | "image_sector", Value::Array(a)) => a.iter().collect(),
+            ("scanpath" | "exclude" | "include" | "playgo_off" | "overlay_off" | "pkg_fakelib_off" | "ampr_installed_on" | "ampr_installed_off" | "ampr_off" | "fan_games" | "image_sector", _) => return Err(format!("{k}: expected an array of strings")),
             _ => vec![val],
         };
         for x in vals {

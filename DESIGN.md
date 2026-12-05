@@ -197,6 +197,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `ampr_off` | [] | array of title ids of plain folder games that get no ampr-emu-ng even with `inject_ampr` (a game that dies right after the ampr-emu-ng notice); unlike `overlay_off`, the game's own `fakelib/` and the emulators stay. zstd and LZ4 folders (their packs need ampr-emu-ng) and pkg games always get it, listed or not (`Settings::ng_folder`). Per game from the game sheet's ampr-emu-ng switch (`POST /api/ng/<TID>`); a change only refreshes `fakelib/` |
 | `ampr_auto_update` | true | once per start, download a newer ampr-emu-ng release from GitHub (a hand-placed `libSceAmpr.sprx` is kept) |
 | `backports` | true | apply `<scan root>/backports/<TID>*` |
+| `pkg_fakelib_off` | [] | array of title ids of internal debug FPKG installs whose `app.pkg` fakelib does not go into the cache's `fakelib/` (see Cache, Installed). Per game from the game sheet (`POST /api/pkgfakelib/<TID>`); a change rebuilds the cache (the stamp's "fakelib") |
 | `scan_interval_seconds` | 10 | scan loop period (1..3600) |
 | `stability_wait_seconds` | 10 | skip a source changed less than this many seconds ago (still being copied) (0..3600, 0 = off) |
 | `scan_depth` | 2 | folder levels the scan looks into below each scan root (1..5, SMP `scan_depth`: 1 = the root's entries, 2 = also those of its subfolders); a drive root (`/mnt/usbN`, `/mnt/extN`) goes one level less, so the default reads nothing below a drive root; a change rescans |
@@ -230,7 +231,10 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
 ## Cache (`src/cache.rs`)
 `/data/krakenmount/caches/<TID>/`, stamp file `.done` written last.
 - Folder: `fakelib/` only. `/app0` is the game folder itself.
-- Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`, then the emulators with
+- Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`; else, for an internal debug
+  FPKG install (`cache::pkg_fakelib_switch`: `/user/app`, `app.pkg` with a debug header) not in `pkg_fakelib_off`, the
+  `fakelib2/` or `fakelib/` inside its `app.pkg`, extracted as for a pkg source: the overlay covers the install's own
+  `/app0/fakelib`, which SMP uses (dlc_emu, a release PlayGo stub); then the emulators with
   `add_emulators`/`playgo_off`, then the ampr files when `ampr_installed` for the title); `overlay_off` works per title. Stamp
   `"kind": "installed"`, `source` = `/user/app/<TID>` or `/mnt/extN/user/app/<TID>`, `size` = the source's size.
   Inputs: the install's `app.pkg` (an ext copy without one: its dir) plus the backport lib dir. `app0` =
@@ -313,7 +317,7 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   recomposed (`refresh_fakelib`, which then rewrites `.done` with its own mtime), no extraction or re-registration. `fakelib/` is not in the AMPR index.
 - A folder game's cache is only `fakelib/`, `.ampr`, `.built`, `.done`: nothing of the game is copied.
 - Fresh when `.done` exists, its JSON stamp equals the expected one
-  (`{"v":3,"kind","source","size","backport","fakelib"}`; extra keys of an older stamp are ignored), and every input's
+  (`{"v":3,"kind","source","size","backport","fakelib"}`, "fakelib" an installed title's `app.pkg` when its libs come from there; extra keys of an older stamp are ignored), and every input's
   mtime is older than `.done`'s mtime. Inputs: FPKG = the .pkg, backport dir (recursive);
   folder = `eboot.bin`, `sce_sys/param.json`, its lib dir and files (not the folder itself: the game
   writes there). Otherwise rebuilt. A pkg's `.done` also carries `pkg_id` (FNV-1a 64 of the size,
@@ -450,7 +454,7 @@ Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/dat
 the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
 cannot be read; "Kraken Mount", title names and paths stay as they are. A failed game is retried
-when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off` and `ampr_off` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
+when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off`, `ampr_off` and `pkg_fakelib_off` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
 (`scan::rank`, lower wins): installed 0, FPKG 1, zstd folder 2, LZ4 folder 3, plain folder 4; a source wins only
 with a lower rank than the holder and when not nested; equal rank: the first scan root. Installed games claim first
 and the installing title is reserved (see Drives and scan roots); the others show `duplicate`.
@@ -853,7 +857,7 @@ pub const CONFIG_PATH: &str = "/data/krakenmount/config.toml";
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings { pub scan_paths: Vec<String>, pub exclude: Vec<String>, pub include: Vec<String>, pub inject_ampr: bool,
   pub ampr_installed: bool, pub ampr_installed_on: Vec<String>, pub ampr_installed_off: Vec<String>, pub install_delete_source: bool, pub add_emulators: bool,
-  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
+  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
   pub backports: bool, pub scan_interval_secs: u64, pub stability_wait_secs: u64, pub scan_depth: u8, pub low_space_gb: u64,
   pub auto_remove_missing: bool, pub auto_remove_delay_secs: u64, pub notify: bool, pub log: bool, pub debug: bool, pub web_ui: String,
   pub ui_theme: String, pub ui_scheme: String, pub ui_sidebar_collapsed: bool, pub ui_lang: String,
@@ -937,6 +941,7 @@ pub fn fix_access(src: &Source);                                    // add missi
 pub fn stamp_kind(tid: &str) -> Option<String>;                     // the .done "kind" (pkg|folder|installed); None without a cache
 pub fn stamp_backport(tid: &str) -> Option<String>;                 // the .done "backport"; None without a cache or backport
 pub fn ng_dropped(tid: &str) -> bool;                               // .ampr "ampr" is "drop": installed, ampr_installed off
+pub fn pkg_fakelib_switch(src: &Source) -> bool;                    // internal debug FPKG install: its app.pkg fakelib is used unless pkg_fakelib_off
 
 // register.rs
 pub fn register(title_id: &str, app0: &std::path::Path, sce_sys: &std::path::Path, backport: Option<&std::path::Path>) -> std::io::Result<bool>; // false: staged, waits for the pass's install_all
@@ -1072,6 +1077,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   registered: bool (`register::registered`: staged param.json files and the TID in app.db's tbl_contentinfo, query cached while app.db's stamp holds, see Registered check),
   mounted: bool (`/system_ex/app/<TID>` is a mount point, one mount table per request), source_present: bool (the source path exists),
   overlay_off: bool (listed in `overlay_off` and a folder or installed source),
+  pkg_fakelib_off: bool|null (listed in `pkg_fakelib_off`; null unless `cache::pkg_fakelib_switch`),
   installed: bool (the title has an installed copy: on the installed row and on the sources it beat), installed_version: that copy's version|null,
   ng_forced: bool (an installed row whose `app.pkg` carries its own ampr emulator, `scan::own_ampr`: runs through ng
   whatever the switch says; the sheet locks the switch on and highlights why in its hint),
@@ -1095,6 +1101,9 @@ answers, and two copies would scan at once. The install fails and its marker mea
 - `POST /api/playgo/<TID>`, body exactly `on` or `off` -> removes the title from / adds it to `playgo_off`,
   saves, applies, rescans, logs `<TID>: PlayGo stub on|off`, 204; 404 for an invalid or absent library
   title, 400 for any other body.
+- `POST /api/pkgfakelib/<TID>`, body exactly `on` or `off` -> removes the title from / adds it to `pkg_fakelib_off`
+  (on = the app.pkg fakelib is used); as `/api/playgo` (`post_title_switch`), logs `<TID>: pkg fakelib on|off`, 204;
+  404 / 400 as `/api/playgo`.
 - `POST /api/ng/<TID>`, body exactly `on` or `off` -> ampr-emu-ng for one installed game (`Kind::Installed` or
   `scan::installed_pkg`): the title leaves both `ampr_installed_on`/`_off`, then joins the one of its body when that
   differs from `ampr_installed`. For a plain folder game: `off` adds the title to `ampr_off`, `on` removes it; 409

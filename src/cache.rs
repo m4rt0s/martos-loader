@@ -616,17 +616,38 @@ fn bp_lib(src: &Source) -> Option<PathBuf> {
 /// a folder game's fakelib2/fakelib. None for a pkg without one (its libs are inside the pkg).
 fn lib_dir(src: &Source) -> Option<PathBuf> {
     bp_lib(src).or_else(|| match src.kind {
-        // Installed: only a backport's lib dir (the install's own libs are already in /app0).
+        // Installed: only a backport's lib dir; a debug FPKG install's own libs come from its app.pkg (installed_lib_pkg).
         Kind::Pkg | Kind::Installed => None,
         Kind::Folder(_) => ["fakelib2", "fakelib"].iter().map(|d| src.path.join(d)).find(|p| p.is_dir()),
     })
+}
+
+/// The app.pkg of an internal debug FPKG install (Kind::Installed, not run through ng): its fakelib2/fakelib
+/// goes into the cache's fakelib/ like a pkg source's, since the overlay covers the install's own /app0/fakelib
+/// (SMP uses that one: dlc_emu, a release PlayGo stub). /system_ex/app/<TID> is not mounted at build time.
+/// Off per title with pkg_fakelib_off.
+fn installed_lib_pkg(src: &Source, s: &Settings) -> Option<PathBuf> {
+    (pkg_fakelib_switch(src) && !s.pkg_fakelib_off.contains(&src.title_id)).then(|| src.path.join("app.pkg"))
+}
+
+/// Whether `src` is an internal debug FPKG install the pkg_fakelib_off switch applies to (the UI shows it for these only).
+pub fn pkg_fakelib_switch(src: &Source) -> bool {
+    src.kind == Kind::Installed && src.path.starts_with("/user/app") && crate::installed::debug_of(&src.path.join("app.pkg")) == Some(true)
+}
+
+/// The pkg compose_fakelib reads the game's own libs from: a pkg source, or an installed debug FPKG's app.pkg.
+fn lib_pkg(src: &Source, s: &Settings) -> Result<Option<(Io, Pkg)>> {
+    match src.kind {
+        Kind::Pkg => open(&src.path).map(Some),
+        _ => installed_lib_pkg(src, s).map(|p| open(&p)).transpose(),
+    }
 }
 
 /// The cache layout version in the stamp. 2: container-only sce_sys files extracted and unmappable files extracted
 /// (every v1 cache rebuilds once). 3: *.elf outside decrypted/ extracted too.
 const STAMP_V: u64 = 3;
 
-pub fn stamp(src: &Source, _s: &Settings) -> serde_json::Value {
+pub fn stamp(src: &Source, s: &Settings) -> serde_json::Value {
     serde_json::json!({
         "v": STAMP_V,
         "kind": kind_name(src.kind),
@@ -634,7 +655,7 @@ pub fn stamp(src: &Source, _s: &Settings) -> serde_json::Value {
         "size": src.size,
         "backport": src.backport.as_ref().map(|b| b.to_string_lossy()),
         // Which lib dir was used: a removed or newly added fakelib/fakelib2 changes it.
-        "fakelib": lib_dir(src).map(|p| p.to_string_lossy().into_owned()),
+        "fakelib": lib_dir(src).or_else(|| installed_lib_pkg(src, s)).map(|p| p.to_string_lossy().into_owned()),
     })
 }
 
@@ -1319,7 +1340,7 @@ fn compose_fakelib(src: &Source, s: &Settings, pkg: Option<(&Io, &Pkg)>) -> Resu
 /// ponytail: a launch reads fakelib/ during this only if a game starts mid-refresh (the scan loop pauses while one runs).
 pub fn refresh_fakelib(src: &Source, s: &Settings) -> Result<()> {
     log!("{}: refreshing {}", src.title_id, dir(&src.title_id).join("fakelib").display());
-    let pkg = if src.kind == Kind::Pkg { Some(open(&src.path)?) } else { None };
+    let pkg = lib_pkg(src, s)?;
     compose_fakelib(src, s, pkg.as_ref().map(|(io, p)| (io, p)))
         .and_then(|()| {
             // check() matched the stamp and inputs: the current stamp with `.done`'s own mtime
@@ -1474,7 +1495,8 @@ fn build_inner(src: &Source, s: &Settings, before: &HashSet<PathBuf>) -> Result<
             );
         }
     }
-    compose_fakelib(src, s, pkg.as_ref().map(|(io, p)| (io, p)))?;
+    let lib = if is_pkg { None } else { lib_pkg(src, s)? };
+    compose_fakelib(src, s, pkg.as_ref().or(lib.as_ref()).map(|(io, p)| (io, p)))?;
     if !is_pkg {
         return finish(&dir, src, s, start, before);
     }
