@@ -287,9 +287,11 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   keeps `libSceSaveData.native.sprx` (a backport is deliberate). `fakelib2/` (SMP) wins
   over `fakelib/` and is used as-is (it keeps `libSceSaveData.native.sprx` too); it is never indexed or copied as game files. All files 0777.
   Then, with `add_emulators`, each bundled emulator the game needs is added when `fakelib/` has no file of
-  that name (case-insensitive). A file of that name that is a known older release (dlc_emu 0.1a or 0.2, pgo_stub 0.4
-  or 0.5, matched by size and crc32, both builds of each) is replaced by the bundled one, whether or not the game
-  needs it, logged `<TID>: fakelib: upgraded <name> (<project> <version>)`; any other copy (custom, the bundled
+  that name (case-insensitive). A dlc_emu file of that name that is a known older release (dlc_emu 0.1a or 0.2,
+  matched by size and crc32, both builds of each) is replaced by the bundled one, whether or not the game
+  needs it; a `libScePlayGo.sprx` the game or backport ships is never replaced, a known older pgo_stub (0.4, 0.5)
+  included (games ship it with the data it reads: PPSA03208 stays black with pgo_stub 0.6), logged
+  `<TID>: fakelib: kept the game's libScePlayGo.sprx`. An upgrade is logged `<TID>: fakelib: upgraded <name> (<project> <version>)`; any other copy (custom, the bundled
   release, a log build) is kept, so the game's or backport's own copy wins and nothing is downgraded: the dlc_emu set
   (its 3 files, each only if missing) when `dlc_emu.ini` (exact name, as dlc_emu opens it) is at the folder game's root, the backport's root or
   the pkg's root; `libScePlayGo.sprx` when `eboot.bin` (the backport's if it has one, else the game's; pkg:
