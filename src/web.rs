@@ -796,6 +796,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
             no_content()
         }
         ("POST", p) if p.starts_with("/api/playgo/") => post_playgo(state, &p["/api/playgo/".len()..], body),
+        ("POST", p) if p.starts_with("/api/ngplain/") => post_title_switch(state, &p["/api/ngplain/".len()..], body, "console decompression", true, |s| &mut s.ng_pkg_on),
         ("POST", p) if p.starts_with("/api/pkgfakelib/") => post_title_switch(state, &p["/api/pkgfakelib/".len()..], body, "pkg fakelib", true, |s| &mut s.pkg_fakelib_off),
         ("POST", p) if p.starts_with("/api/backport/") => post_title_switch(state, &p["/api/backport/".len()..], body, "backport", false, |s| &mut s.backport_on),
         ("POST", p) if p.starts_with("/api/ng/") => post_ng(state, &p["/api/ng/".len()..], body),
@@ -899,6 +900,9 @@ fn post_settings(state: &Arc<State>, body: &[u8]) -> Reply {
     if v.get("backport_on").is_none() {
         s.backport_on.clone_from(&file.backport_on);
     }
+    if v.get("ng_pkg_on").is_none() {
+        s.ng_pkg_on.clone_from(&file.ng_pkg_on);
+    }
     let sent_overlay = v.get("overlay_off").is_some();
     if !sent_overlay {
         s.overlay_off.clone_from(&file.overlay_off);
@@ -957,7 +961,7 @@ fn post_playgo(state: &State, tid: &str, body: &[u8]) -> Reply {
     no_content()
 }
 
-/// POST /api/pkgfakelib/<TID> (pkg_fakelib_off) and /api/backport/<TID> (backport_on), body `on` or `off`.
+/// POST /api/pkgfakelib/<TID> (pkg_fakelib_off), /api/backport/<TID> (backport_on) and /api/ngplain/<TID> (ng_pkg_on), body `on` or `off`.
 /// `off_list`: the list holds the titles switched off (else the ones switched on).
 fn post_title_switch(state: &State, tid: &str, body: &[u8], what: &str, off_list: bool, list: fn(&mut Settings) -> &mut Vec<String>) -> Reply {
     if !crate::scan::valid_tid(tid) || state.source(tid).is_none() {
@@ -1005,7 +1009,7 @@ fn post_ng(state: &State, tid: &str, body: &[u8]) -> Reply {
     if src.kind != Kind::Installed && !crate::scan::installed_pkg(&src) {
         return reply(409, "text/plain", "not an installed game or a plain folder game");
     }
-    if !on && crate::scan::installed_pkg(&src) && crate::scan::own_ampr_known(&src.path) {
+    if !on && crate::scan::own_ampr_of(&src) {
         return reply(409, "text/plain", "its package carries its own ampr emulator: it always runs through ampr-emu-ng");
     }
     let r = change_settings(state, &format!("{tid}: ampr-emu-ng"), |s| {
@@ -1166,7 +1170,7 @@ fn api_state(state: &State) -> Vec<u8> {
         // The game sheet's ampr-emu-ng switch: installed rows and plain folders (null on the others).
         let installed_row = g.src.kind == Kind::Installed || crate::scan::installed_pkg(&g.src);
         // Its package carries its own ampr emulator: always through ng, the switch locked on.
-        let forced = crate::scan::installed_pkg(&g.src) && crate::scan::own_ampr_known(&g.src.path);
+        let forced = crate::scan::own_ampr_of(&g.src);
         v["ng_forced"] = forced.into();
         v["ng_off"] = if installed_row {
             Some(!forced && !settings.ng_installed(&g.src.title_id))
@@ -1186,6 +1190,10 @@ fn api_state(state: &State) -> Vec<u8> {
         // As cache.rs: a pkg source keeps its fakelib whatever overlay_off says.
         v["overlay_off"] = (g.src.kind != Kind::Pkg && overlay_off.contains(&g.src.title_id)).into();
         // The game sheet's pkg fakelib switch: internal debug FPKG installs only (null on the others).
+        // Console decompression (ng plain mode): an internal debug FPKG install that runs ng; off = ng_pkg_on (ng pkg mode).
+        let debug_install = crate::scan::installed_pkg(&g.src) || crate::cache::pkg_fakelib_switch(&g.src);
+        let runs_ng = crate::scan::installed_pkg(&g.src) || crate::cache::installed_ng(&g.src, &settings);
+        v["ng_plain_off"] = (debug_install && runs_ng).then(|| settings.ng_pkg_on.contains(&g.src.title_id)).into();
         v["pkg_fakelib_off"] = crate::cache::pkg_fakelib_switch(&g.src).then(|| settings.pkg_fakelib_off.contains(&g.src.title_id)).into();
         // The backport switch: only when a backport exists (scanned, or found with the switch off) and `backports` is on.
         let bp_on = settings.backport_on.contains(&g.src.title_id);
