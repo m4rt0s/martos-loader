@@ -374,6 +374,12 @@ fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, 
 
 /// SMP order (resolve_backport_path_for_title): the game's own scan root, the other roots,
 /// then /data/homebrew (SMP's installed backports) even when custom scanpath lines replace it.
+/// A backport of `tid` the scan would find with the backport_on switch on (the UI shows the switch only then).
+/// ponytail: looks from the first root, as for an installed game; a nested game's own root may hold another one.
+pub fn backport_found(roots: &[String], tid: &str) -> Option<PathBuf> {
+    backport_for(Path::new(roots.first().map_or("/data/homebrew", String::as_str)), roots, tid)
+}
+
 fn backport_for(owner: &Path, roots: &[String], tid: &str) -> Option<PathBuf> {
     let mut order: Vec<&Path> = vec![owner];
     for root in roots.iter().map(Path::new).chain([Path::new("/data/homebrew")]) {
@@ -583,7 +589,7 @@ fn include_below(path: &Path, include: &[String]) -> bool {
 /// (see `candidates`). `excluded` sources are skipped before claiming a title id. Installed games claim first at rank 0;
 /// `installing` is reserved with no source (`claim_installed`). Patch/DLC .pkg go to `packages`, never `games` or `errors`.
 #[allow(clippy::too_many_arguments)]
-pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
+pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: &dyn Fn(&str) -> bool, stability_wait: u64, depth: u8, installing: Option<&str>, ng_installed: &dyn Fn(&str) -> bool) -> ScanResult {
     let mut result = ScanResult { games: Vec::new(), duplicates: Vec::new(), errors: Vec::new(), unstable: Vec::new(), packages: Vec::new() };
     // Title id -> (rank of the winner, its index in `games`; None while the winner is still being
     // copied or the title is being installed).
@@ -607,7 +613,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
             let as_pkg = debug && (ng_installed(&g.title_id) || own);
             (g.title_id.clone(), Source {
                 drive: crate::storage::drive_of(&g.path),
-                backport: if backports { backport_for(owner, roots, &g.title_id) } else { None },
+                backport: if backports(&g.title_id) { backport_for(owner, roots, &g.title_id) } else { None },
                 kind: if as_pkg { Kind::Pkg } else { Kind::Installed }, size: g.size,
                 path: if as_pkg { g.path.join("app.pkg") } else { g.path },
                 title_id: g.title_id, title_name: g.title_name, version: g.version, image: None,
@@ -665,7 +671,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
             if valid_tid(tid) && seen.get(tid).is_some_and(|&(held, _)| nested || rank(kind) >= held) {
                 result.duplicates.push(Source {
                     drive: crate::storage::drive_of(&path),
-                    backport: if backports { backport_for(root, roots, tid) } else { None },
+                    backport: if backports(tid) { backport_for(root, roots, tid) } else { None },
                     path: crate::image::dir_of(&path, &probe), kind, title_id: tid.clone(),
                     title_name: title_name.clone(), version: version.clone(), size: metadata.len(), image: Some(path),
                 });
@@ -752,7 +758,7 @@ pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports:
         }
         let source = Source {
             drive: crate::storage::drive_of(image.as_deref().unwrap_or(&path)),
-            backport: if backports { backport_for(root, roots, &title_id) } else { None },
+            backport: if backports(&title_id) { backport_for(root, roots, &title_id) } else { None },
             path, kind, title_id, title_name, version, size, image,
         };
         let (tid, rank) = (source.title_id.clone(), rank(source.kind));

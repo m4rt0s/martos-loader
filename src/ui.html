@@ -1703,6 +1703,9 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       <label class="row m-row" id="m-pkglib-row" hidden><span><span class="lbl" data-i18n="pkgLibLbl">Game's own fakelib</span>
         <span class="hint" data-i18n="pkgLibHint">Loads the patches that come inside the installed pkg (DLC emulator, its own PlayGo). Turn off only if the game won&#39;t start with them.</span></span>
         <input type="checkbox" id="m-pkglib"></label>
+      <label class="row m-row" id="m-bp-row" hidden><span><span class="lbl" data-i18n="gameBpLbl">Backport for this game</span>
+        <span class="hint" data-i18n="gameBpHint">Uses the backports folder found for this game: its files replace the game&#39;s at launch. Off by default.</span></span>
+        <input type="checkbox" id="m-bp"></label>
       <div class="more-hint" id="m-more" hidden aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg><span data-i18n="moreOpts">More options</span></div>
       <div class="m-err" id="m-err"></div>
     </div>
@@ -1808,6 +1811,7 @@ var MSG = {
     playgoStub: 'PlayGo stub', playgoHint: 'Turn off if the game stays on a black screen; turn on if it asks to finish the download.',
     moreOpts: 'More options',
     pkgLibLbl: 'Game\'s own fakelib', pkgLibHint: 'Loads the patches that come inside the installed pkg (DLC emulator, its own PlayGo). Turn off only if the game won\'t start with them.',
+    gameBpLbl: 'Backport for this game', gameBpHint: 'Uses the backports folder found for this game: its files replace the game\'s at launch. Off by default.',
     ngLbl: 'ampr-emu-ng', ngHint: 'On: the game runs through ampr-emu-ng (an installed debug FPKG starts from its app.pkg, without the console\'s license check). Off: the console\'s own AMPR.',
     ngForcedHint: 'Always on: this installed game carries its own ampr emulator (fakelib/libSceAmpr.sprx inside its package) and runs only through ampr-emu-ng. To run it natively, rebuild the package without the fakelib folder and install it again.',
     ngFolderHint: 'Turn off if the game closes right after the ampr-emu-ng notice.',
@@ -2021,6 +2025,7 @@ var MSG = {
     playgoStub: 'Заглушка PlayGo', playgoHint: 'Выключите, если игра остаётся на чёрном экране; включите, если она просит завершить загрузку.',
     moreOpts: 'Ещё настройки',
     pkgLibLbl: 'Собственная fakelib игры', pkgLibHint: 'Загружает патчи из установленного pkg (эмулятор DLC, собственный PlayGo). Выключайте, только если игра с ними не запускается.',
+    gameBpLbl: 'Бэкпорт для этой игры', gameBpHint: 'Использует найденную для этой игры папку backports: её файлы заменяют файлы игры при запуске. По умолчанию выключено.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Вкл.: игра запускается через ampr-emu-ng (установленный debug FPKG стартует из своего app.pkg, без проверки лицензии консоли). Выкл.: собственный AMPR консоли.',
     ngForcedHint: 'Всегда включено: эта установленная игра несёт свой эмулятор ampr (fakelib/libSceAmpr.sprx внутри пакета) и запускается только через ampr-emu-ng. Чтобы запускать её нативно, пересоберите пакет без папки fakelib и установите заново.',
     ngFolderHint: 'Выключите, если игра закрывается сразу после уведомления ampr-emu-ng.',
@@ -2267,6 +2272,7 @@ var MSG = {
     playgoStub: 'PlayGo 存根', playgoHint: '如果游戏停留在黑屏，请关闭；如果游戏要求完成下载，请开启。',
     moreOpts: '更多选项',
     pkgLibLbl: '游戏自带的 fakelib', pkgLibHint: '加载已安装 pkg 内附带的补丁（DLC 模拟器、游戏自带的 PlayGo）。仅在游戏因此无法启动时关闭。',
+    gameBpLbl: '此游戏的向后移植', gameBpHint: '使用为此游戏找到的 backports 文件夹：启动时其中的文件会替换游戏文件。默认关闭。',
     ngLbl: 'ampr-emu-ng', ngHint: '开启：游戏通过 ampr-emu-ng 运行（已安装的调试 FPKG 从其 app.pkg 启动，不经过主机的许可证检查）。关闭：使用主机自带的 AMPR。',
     ngForcedHint: '始终开启：此已安装游戏自带 ampr 模拟器（包内的 fakelib/libSceAmpr.sprx），只能通过 ampr-emu-ng 运行。若要原生运行，请去掉 fakelib 文件夹重新打包并重新安装。',
     ngFolderHint: '如果游戏在 ampr-emu-ng 通知后立即关闭，请关闭。',
@@ -2513,6 +2519,7 @@ var MSG = {
     playgoStub: 'PlayGo-Stub', playgoHint: 'Ausschalten, wenn das Spiel auf einem schwarzen Bildschirm bleibt; einschalten, wenn es verlangt, den Download abzuschließen.',
     moreOpts: 'Weitere Optionen',
     pkgLibLbl: 'Eigene fakelib des Spiels', pkgLibHint: 'Lädt die Patches, die im installierten pkg mitkommen (DLC-Emulator, eigenes PlayGo). Nur ausschalten, wenn das Spiel damit nicht startet.',
+    gameBpLbl: 'Backport für dieses Spiel', gameBpHint: 'Verwendet den für dieses Spiel gefundenen Ordner backports: Seine Dateien ersetzen beim Start die des Spiels. Standardmäßig aus.',
     ngLbl: 'ampr-emu-ng', ngHint: 'An: Das Spiel läuft über ampr-emu-ng (eine installierte Debug-FPKG startet aus ihrer app.pkg, ohne die Lizenzprüfung der Konsole). Aus: das AMPR der Konsole.',
     ngForcedHint: 'Immer an: Dieses installierte Spiel bringt einen eigenen ampr-Emulator mit (fakelib/libSceAmpr.sprx im Paket) und läuft nur über ampr-emu-ng. Für den nativen Start das Paket ohne den Ordner fakelib neu erstellen und erneut installieren.',
     ngFolderHint: 'Ausschalten, wenn sich das Spiel direkt nach dem ampr-emu-ng-Hinweis schließt.',
@@ -2759,6 +2766,7 @@ var MSG = {
     playgoStub: 'Stub de PlayGo', playgoHint: 'Desactívalo si el juego se queda en pantalla negra; actívalo si pide terminar la descarga.',
     moreOpts: 'Más opciones',
     pkgLibLbl: 'Parches del propio juego (fakelib)', pkgLibHint: 'Carga los parches que trae el pkg instalado (emulador de DLC, su propio PlayGo). Desactívalo solo si el juego no arranca con ellos.',
+    gameBpLbl: 'Backport de este juego', gameBpHint: 'Usa la carpeta backports encontrada para este juego: sus archivos sustituyen a los del juego al arrancarlo. Desactivado por defecto.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Activado: el juego se ejecuta con ampr-emu-ng (un FPKG de depuración instalado arranca desde su app.pkg, sin la comprobación de licencia de la consola). Desactivado: el AMPR de la propia consola.',
     ngForcedHint: 'Siempre activado: este juego instalado trae su propio emulador ampr (fakelib/libSceAmpr.sprx dentro del paquete) y solo funciona con ampr-emu-ng. Para ejecutarlo de forma nativa, vuelve a crear el paquete sin la carpeta fakelib e instálalo de nuevo.',
     ngFolderHint: 'Desactívalo si el juego se cierra justo después del aviso de ampr-emu-ng.',
@@ -3005,6 +3013,7 @@ var MSG = {
     playgoStub: 'Stub PlayGo', playgoHint: "Désactivez-le si le jeu reste sur un écran noir ; activez-le s'il demande de terminer le téléchargement.",
     moreOpts: 'Plus d\'options',
     pkgLibLbl: 'fakelib propre au jeu', pkgLibHint: 'Charge les correctifs fournis dans le pkg installé (émulateur de DLC, son propre PlayGo). Désactivez-le seulement si le jeu ne démarre pas avec.',
+    gameBpLbl: 'Backport de ce jeu', gameBpHint: 'Utilise le dossier backports trouvé pour ce jeu : ses fichiers remplacent ceux du jeu au lancement. Désactivé par défaut.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Activé : le jeu passe par ampr-emu-ng (un FPKG de débogage installé démarre depuis son app.pkg, sans la vérification de licence de la console). Désactivé : l\'AMPR de la console.',
     ngForcedHint: 'Toujours activé : ce jeu installé embarque son propre émulateur ampr (fakelib/libSceAmpr.sprx dans son paquet) et ne fonctionne qu\'avec ampr-emu-ng. Pour le lancer en natif, recréez le paquet sans le dossier fakelib et réinstallez-le.',
     ngFolderHint: 'Désactivez-le si le jeu se ferme juste après la notification ampr-emu-ng.',
@@ -3251,6 +3260,7 @@ var MSG = {
     playgoStub: 'PlayGo スタブ', playgoHint: 'ゲームが黒い画面のままならオフに、ダウンロードの完了を求められたらオンにします。',
     moreOpts: 'その他のオプション',
     pkgLibLbl: 'ゲーム同梱の fakelib', pkgLibHint: 'インストール済み pkg に同梱のパッチ（DLC エミュレーター、同梱の PlayGo）を読み込みます。ゲームが起動しない場合のみオフにします。',
+    gameBpLbl: 'このゲームのバックポート', gameBpHint: 'このゲーム用に見つかった backports フォルダーを使います。起動時にその中のファイルがゲームのファイルを置き換えます。既定はオフです。',
     ngLbl: 'ampr-emu-ng', ngHint: 'オン：ゲームは ampr-emu-ng で動作します（インストール済みのデバッグ FPKG は本体のライセンス確認なしに app.pkg から起動します）。オフ：本体の AMPR を使います。',
     ngForcedHint: '常にオン：このインストール済みゲームは独自の ampr エミュレーター（パッケージ内の fakelib/libSceAmpr.sprx）を含むため、ampr-emu-ng でのみ動作します。ネイティブで動かすには、fakelib フォルダーを除いてパッケージを作り直し、再インストールしてください。',
     ngFolderHint: 'ampr-emu-ng の通知の直後にゲームが終了する場合はオフにします。',
@@ -3497,6 +3507,7 @@ var MSG = {
     playgoStub: 'Stub do PlayGo', playgoHint: 'Desligue se o jogo ficar na tela preta; ligue se ele pedir para concluir o download.',
     moreOpts: 'Mais opções',
     pkgLibLbl: 'fakelib do próprio jogo', pkgLibHint: 'Carrega os patches que vêm no pkg instalado (emulador de DLC, o PlayGo do próprio jogo). Desligue só se o jogo não iniciar com eles.',
+    gameBpLbl: 'Backport deste jogo', gameBpHint: 'Usa a pasta backports encontrada para este jogo: os arquivos dela substituem os do jogo ao iniciar. Desligado por padrão.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Ligado: o jogo roda pelo ampr-emu-ng (um FPKG de depuração instalado inicia a partir do seu app.pkg, sem a verificação de licença do console). Desligado: o AMPR do próprio console.',
     ngForcedHint: 'Sempre ligado: este jogo instalado traz o próprio emulador ampr (fakelib/libSceAmpr.sprx dentro do pacote) e só roda pelo ampr-emu-ng. Para rodar de forma nativa, recrie o pacote sem a pasta fakelib e instale-o de novo.',
     ngFolderHint: 'Desligue se o jogo fechar logo após o aviso do ampr-emu-ng.',
@@ -3743,6 +3754,7 @@ var MSG = {
     playgoStub: 'Stub PlayGo', playgoHint: 'Disattivalo se il gioco resta su schermo nero; attivalo se chiede di completare il download.',
     moreOpts: 'Altre opzioni',
     pkgLibLbl: 'fakelib del gioco', pkgLibHint: 'Carica le patch incluse nel pkg installato (emulatore DLC, il PlayGo del gioco). Disattivalo solo se il gioco non si avvia con esse.',
+    gameBpLbl: 'Backport di questo gioco', gameBpHint: 'Usa la cartella backports trovata per questo gioco: i suoi file sostituiscono quelli del gioco all\'avvio. Disattivato per impostazione predefinita.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Attivo: il gioco usa ampr-emu-ng (un FPKG di debug installato si avvia dal suo app.pkg, senza il controllo della licenza della console). Disattivo: l\'AMPR della console.',
     ngForcedHint: 'Sempre attivo: questo gioco installato include un proprio emulatore ampr (fakelib/libSceAmpr.sprx nel pacchetto) e funziona solo con ampr-emu-ng. Per avviarlo in modo nativo, ricrea il pacchetto senza la cartella fakelib e reinstallalo.',
     ngFolderHint: 'Disattivalo se il gioco si chiude subito dopo l\'avviso di ampr-emu-ng.',
@@ -3989,6 +4001,7 @@ var MSG = {
     playgoStub: 'PlayGo 스텁', playgoHint: '게임이 검은 화면에서 멈추면 끄고, 다운로드를 완료하라고 하면 켜세요.',
     moreOpts: '더 많은 옵션',
     pkgLibLbl: '게임 자체 fakelib', pkgLibHint: '설치된 pkg에 들어 있는 패치(DLC 에뮬레이터, 게임 자체 PlayGo)를 불러옵니다. 게임이 시작되지 않을 때만 끄세요.',
+    gameBpLbl: '이 게임의 백포트', gameBpHint: '이 게임에서 찾은 backports 폴더를 사용합니다. 시작할 때 그 안의 파일이 게임 파일을 대체합니다. 기본값은 꺼짐입니다.',
     ngLbl: 'ampr-emu-ng', ngHint: '켜면 게임이 ampr-emu-ng로 실행됩니다(설치된 디버그 FPKG는 콘솔의 라이선스 확인 없이 app.pkg에서 시작). 끄면 콘솔 자체 AMPR을 사용합니다.',
     ngForcedHint: '항상 켜짐: 이 설치된 게임은 자체 ampr 에뮬레이터(패키지 안의 fakelib/libSceAmpr.sprx)를 포함하므로 ampr-emu-ng로만 실행됩니다. 네이티브로 실행하려면 fakelib 폴더를 빼고 패키지를 다시 만든 뒤 다시 설치하세요.',
     ngFolderHint: 'ampr-emu-ng 알림 직후 게임이 종료되면 끄세요.',
@@ -4235,6 +4248,7 @@ var MSG = {
     playgoStub: 'بديل PlayGo', playgoHint: 'أوقفه إذا بقيت اللعبة على شاشة سوداء، وشغّله إذا طلبت إكمال التنزيل.',
     moreOpts: 'مزيد من الخيارات',
     pkgLibLbl: 'fakelib الخاصة باللعبة', pkgLibHint: 'يحمّل التصحيحات الموجودة داخل حزمة pkg المثبتة (محاكي المحتوى الإضافي، PlayGo الخاص باللعبة). أوقفه فقط إذا لم تبدأ اللعبة معها.',
+    gameBpLbl: 'المنفذ الخلفي لهذه اللعبة', gameBpHint: 'يستخدم مجلد backports الموجود لهذه اللعبة: تحل ملفاته محل ملفات اللعبة عند التشغيل. متوقف افتراضيًا.',
     ngLbl: 'ampr-emu-ng', ngHint: 'عند التشغيل: تعمل اللعبة عبر ampr-emu-ng (تبدأ حزمة FPKG التجريبية المثبّتة من ملف app.pkg الخاص بها دون فحص ترخيص الجهاز). عند الإيقاف: نظام AMPR الخاص بالجهاز.',
     ngForcedHint: 'مفعّل دائمًا: هذه اللعبة المثبّتة تحمل محاكي ampr خاصًا بها (fakelib/libSceAmpr.sprx داخل الحزمة) ولا تعمل إلا عبر ampr-emu-ng. لتشغيلها أصليًا، أعد بناء الحزمة بدون مجلد fakelib ثم ثبّتها من جديد.',
     ngFolderHint: 'أوقفه إذا أُغلقت اللعبة مباشرةً بعد إشعار ampr-emu-ng.',
@@ -6147,8 +6161,8 @@ function renderModal() {
   $('m-playgo-row').hidden = retail || !(g.playgo === true || g.playgo_off) || (g.kind !== 'pkg' && !!g.overlay_off);
   if (!pg._busy) pg.checked = !g.playgo_off;
   pg.disabled = !!pg._busy || g.status === 'duplicate' || g.status === 'building';
-  // The game's own fakelib switch (installed debug FPKG only): null hides it.
-  [['m-pkglib', 'pkg_fakelib_off']].forEach(function (x) {
+  // The game's own fakelib (installed debug FPKG only) and backport switches: null hides them.
+  [['m-pkglib', 'pkg_fakelib_off'], ['m-bp', 'backport_off']].forEach(function (x) {
     var box = $(x[0]), off = g[x[1]];
     $(x[0] + '-row').hidden = retail || off === null || off === undefined;
     if (!box._busy) box.checked = !off;
@@ -6337,6 +6351,7 @@ $('m-panel').addEventListener('scroll', updateMore);
 window.addEventListener('resize', updateMore);
 $('m-more').onclick = function () { var pn = $('m-panel'); pn.scrollTop = pn.scrollHeight; };
 $('m-pkglib').onchange = function () { postSwitch(this, 'pkgfakelib', 'pkg_fakelib_off'); };
+$('m-bp').onchange = function () { postSwitch(this, 'backport', 'backport_off'); };
 $('m-delete').onclick = function () {
   var g = openTid && findGame(openTid);
   if (!g) return;
