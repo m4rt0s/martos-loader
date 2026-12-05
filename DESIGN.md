@@ -196,7 +196,8 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `overlay_off` | [] | array of title ids whose cache gets an empty `fakelib/`, so launch mounts no overlay: not the game's or backport's fakelib, not ampr-emu-ng, not the emulators; like any empty `fakelib/`, the launch watcher then mounts nothing in its sandbox but the read-only fonts (no `/data`, USB or writable `/app0`): the title runs as registered; an installed title's backport redirects into `/app0` still apply (see Launch). Folder and installed games only: a Kraken-mounted pkg needs ampr-emu-ng's pkg mode, so the web refuses it for a pkg (409) and a pkg source of a listed title keeps its fakelib. Set only by launchers (`/api/v1/games/fakelib`, e.g. Playden for its titles): the game sheet has no switch; a change only refreshes `fakelib/` |
 | `ampr_off` | [] | array of title ids of plain folder games that get no ampr-emu-ng even with `inject_ampr` (a game that dies right after the ampr-emu-ng notice); unlike `overlay_off`, the game's own `fakelib/` and the emulators stay. zstd and LZ4 folders (their packs need ampr-emu-ng) and pkg games always get it, listed or not (`Settings::ng_folder`). Per game from the game sheet's ampr-emu-ng switch (`POST /api/ng/<TID>`); a change only refreshes `fakelib/` |
 | `ampr_auto_update` | true | once per start, download a newer ampr-emu-ng release from GitHub (a hand-placed `libSceAmpr.sprx` is kept) |
-| `backports` | true | apply `<scan root>/backports/<TID>*` |
+| `backports` | true | apply `<scan root>/backports/<TID>*` to the titles in `backport_on` |
+| `backport_on` | [] | array of title ids whose backport is applied (with `backports`); any other title's backport is left alone. Per game from the game sheet (`POST /api/backport/<TID>`, shown when a backport is found); a change rebuilds the cache (the stamp's "backport") |
 | `pkg_fakelib_off` | [] | array of title ids of internal debug FPKG installs whose `app.pkg` fakelib does not go into the cache's `fakelib/` (see Cache, Installed). Per game from the game sheet (`POST /api/pkgfakelib/<TID>`); a change rebuilds the cache (the stamp's "fakelib") |
 | `scan_interval_seconds` | 10 | scan loop period (1..3600) |
 | `stability_wait_seconds` | 10 | skip a source changed less than this many seconds ago (still being copied) (0..3600, 0 = off) |
@@ -454,7 +455,7 @@ Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/dat
 the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
 cannot be read; "Kraken Mount", title names and paths stay as they are. A failed game is retried
-when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off`, `ampr_off` and `pkg_fakelib_off` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
+when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off`, `ampr_off`, `pkg_fakelib_off` and `backport_on` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
 (`scan::rank`, lower wins): installed 0, FPKG 1, zstd folder 2, LZ4 folder 3, plain folder 4; a source wins only
 with a lower rank than the holder and when not nested; equal rank: the first scan root. Installed games claim first
 and the installing title is reserved (see Drives and scan roots); the others show `duplicate`.
@@ -857,7 +858,7 @@ pub const CONFIG_PATH: &str = "/data/krakenmount/config.toml";
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings { pub scan_paths: Vec<String>, pub exclude: Vec<String>, pub include: Vec<String>, pub inject_ampr: bool,
   pub ampr_installed: bool, pub ampr_installed_on: Vec<String>, pub ampr_installed_off: Vec<String>, pub install_delete_source: bool, pub add_emulators: bool,
-  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
+  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub backport_on: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
   pub backports: bool, pub scan_interval_secs: u64, pub stability_wait_secs: u64, pub scan_depth: u8, pub low_space_gb: u64,
   pub auto_remove_missing: bool, pub auto_remove_delay_secs: u64, pub notify: bool, pub log: bool, pub debug: bool, pub web_ui: String,
   pub ui_theme: String, pub ui_scheme: String, pub ui_sidebar_collapsed: bool, pub ui_lang: String,
@@ -900,10 +901,11 @@ pub struct Package { pub path: std::path::PathBuf, pub kind: PkgKind, pub conten
 pub struct ScanResult { pub games: Vec<Source>, pub duplicates: Vec<Source>, pub errors: Vec<(std::path::PathBuf, String)>,
   pub unstable: Vec<(std::path::PathBuf, Option<String> /* title id when known */)>, // still being copied: skipped, not gone
   pub packages: Vec<Package> }
-pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: bool, stability_wait: u64, depth: u8,
+pub fn scan(roots: &[String], exclude: &[String], include: &[String], backports: &dyn Fn(&str) -> bool /* `backports` and the title in `backport_on` */, stability_wait: u64, depth: u8,
   installing: Option<&str> /* install::busy_tid: reserved at rank 0 */,
   ng_installed: &dyn Fn(&str) -> bool /* Settings::ng_installed: a debug FPKG install becomes a pkg source */) -> ScanResult;
 pub fn installed_pkg(src: &Source) -> bool;                 // Kind::Pkg at /user/app/<TID>/app.pkg (an install run through ng)  // memoizes pkg param reads by (path, size, mtime)
+pub fn backport_found(roots: &[String], tid: &str) -> Option<PathBuf>; // the backport the scan would apply with backport_on (UI switch only)
 pub fn own_ampr(pkg: &std::path::Path) -> Option<bool>;     // cache::pkg_own_ampr memoized by (path, size, mtime): such an install always runs through ng; None on an I/O error
 pub fn own_ampr_known(pkg: &std::path::Path) -> bool;       // the memo only (web: ng_forced, the /api/ng refusal), never a read
 pub fn ci_path(dir: &std::path::Path, rel: &str) -> std::path::PathBuf; // dir/rel, exact first, else each part in any case; the exact path when none matches
@@ -1078,6 +1080,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   mounted: bool (`/system_ex/app/<TID>` is a mount point, one mount table per request), source_present: bool (the source path exists),
   overlay_off: bool (listed in `overlay_off` and a folder or installed source),
   pkg_fakelib_off: bool|null (listed in `pkg_fakelib_off`; null unless `cache::pkg_fakelib_switch`),
+  backport_off: bool|null (not in `backport_on`; null unless `backports` is on and a backport is found, `scan::backport_found` from the first root),
   installed: bool (the title has an installed copy: on the installed row and on the sources it beat), installed_version: that copy's version|null,
   ng_forced: bool (an installed row whose `app.pkg` carries its own ampr emulator, `scan::own_ampr`: runs through ng
   whatever the switch says; the sheet locks the switch on and highlights why in its hint),
@@ -1101,9 +1104,9 @@ answers, and two copies would scan at once. The install fails and its marker mea
 - `POST /api/playgo/<TID>`, body exactly `on` or `off` -> removes the title from / adds it to `playgo_off`,
   saves, applies, rescans, logs `<TID>: PlayGo stub on|off`, 204; 404 for an invalid or absent library
   title, 400 for any other body.
-- `POST /api/pkgfakelib/<TID>`, body exactly `on` or `off` -> removes the title from / adds it to `pkg_fakelib_off`
-  (on = the app.pkg fakelib is used); as `/api/playgo` (`post_title_switch`), logs `<TID>: pkg fakelib on|off`, 204;
-  404 / 400 as `/api/playgo`.
+- `POST /api/pkgfakelib/<TID>` and `POST /api/backport/<TID>`, body exactly `on` or `off` -> removes the title from /
+  adds it to `pkg_fakelib_off` (on = the app.pkg fakelib is used), adds it to / removes it from `backport_on`; as
+  `/api/playgo` (`post_title_switch`), logs `<TID>: pkg fakelib|backport on|off`, 204; 404 / 400 as `/api/playgo`.
 - `POST /api/ng/<TID>`, body exactly `on` or `off` -> ampr-emu-ng for one installed game (`Kind::Installed` or
   `scan::installed_pkg`): the title leaves both `ampr_installed_on`/`_off`, then joins the one of its body when that
   differs from `ampr_installed`. For a plain folder game: `off` adds the title to `ampr_off`, `on` removes it; 409

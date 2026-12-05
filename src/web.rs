@@ -797,6 +797,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         }
         ("POST", p) if p.starts_with("/api/playgo/") => post_playgo(state, &p["/api/playgo/".len()..], body),
         ("POST", p) if p.starts_with("/api/pkgfakelib/") => post_title_switch(state, &p["/api/pkgfakelib/".len()..], body, "pkg fakelib", true, |s| &mut s.pkg_fakelib_off),
+        ("POST", p) if p.starts_with("/api/backport/") => post_title_switch(state, &p["/api/backport/".len()..], body, "backport", false, |s| &mut s.backport_on),
         ("POST", p) if p.starts_with("/api/ng/") => post_ng(state, &p["/api/ng/".len()..], body),
         ("POST", p) if p.starts_with("/api/v1/") => v1(state, &p["/api/v1/".len()..], body),
         ("POST", p) if p.starts_with("/api/rebuild/") => rebuild(state, &p["/api/rebuild/".len()..]),
@@ -895,6 +896,9 @@ fn post_settings(state: &Arc<State>, body: &[u8]) -> Reply {
     if v.get("pkg_fakelib_off").is_none() {
         s.pkg_fakelib_off.clone_from(&file.pkg_fakelib_off);
     }
+    if v.get("backport_on").is_none() {
+        s.backport_on.clone_from(&file.backport_on);
+    }
     let sent_overlay = v.get("overlay_off").is_some();
     if !sent_overlay {
         s.overlay_off.clone_from(&file.overlay_off);
@@ -953,7 +957,7 @@ fn post_playgo(state: &State, tid: &str, body: &[u8]) -> Reply {
     no_content()
 }
 
-/// POST /api/pkgfakelib/<TID> (pkg_fakelib_off), body `on` or `off`.
+/// POST /api/pkgfakelib/<TID> (pkg_fakelib_off) and /api/backport/<TID> (backport_on), body `on` or `off`.
 /// `off_list`: the list holds the titles switched off (else the ones switched on).
 fn post_title_switch(state: &State, tid: &str, body: &[u8], what: &str, off_list: bool, list: fn(&mut Settings) -> &mut Vec<String>) -> Reply {
     if !crate::scan::valid_tid(tid) || state.source(tid).is_none() {
@@ -1146,6 +1150,7 @@ fn api_state(state: &State) -> Vec<u8> {
     let settings = state.settings.lk().clone();
     let playgo_off = settings.add_emulators.then_some(settings.playgo_off.as_slice());
     let overlay_off = &settings.overlay_off;
+    let roots = storage::scan_roots(&settings.scan_paths);
     let crashes = crate::crash::load();
     // A rebuild asked for but not started yet (the pass picks it up, or a game is running).
     let queued = state.forced.lk().clone();
@@ -1182,6 +1187,11 @@ fn api_state(state: &State) -> Vec<u8> {
         v["overlay_off"] = (g.src.kind != Kind::Pkg && overlay_off.contains(&g.src.title_id)).into();
         // The game sheet's pkg fakelib switch: internal debug FPKG installs only (null on the others).
         v["pkg_fakelib_off"] = crate::cache::pkg_fakelib_switch(&g.src).then(|| settings.pkg_fakelib_off.contains(&g.src.title_id)).into();
+        // The backport switch: only when a backport exists (scanned, or found with the switch off) and `backports` is on.
+        let bp_on = settings.backport_on.contains(&g.src.title_id);
+        let bp = g.src.backport.clone().or_else(|| (settings.backports && !bp_on).then(|| crate::scan::backport_found(&roots, &g.src.title_id)).flatten());
+        // "backport" (the sheet's field) stays the applied one only.
+        v["backport_off"] = bp.is_some().then_some(!bp_on).into();
         v
     }).collect();
     let all = storage::drives();
