@@ -1220,7 +1220,8 @@ fn loose(path: String, size: u64) -> IndexFile {
 }
 
 /// The bundled emulators (EMUS) into `fakelib`: a shipped file of that name is upgraded if a known older release (OLD_EMUS),
-/// else left alone; a missing one is added when wanted (dlc_emu: `dlc`; pgo_stub: `playgo()`, only then). The dlc_emu set is
+/// else left alone (a shipped libScePlayGo.sprx is always left alone); a missing one is added when wanted (dlc_emu: `dlc`;
+/// pgo_stub: `playgo()`, only then). The dlc_emu set is
 /// one unit: if any file is not a known older release, none of the three is touched. pgo_stub goes per file; `pgo_off` skips it
 /// entirely, so a shipped libScePlayGo.sprx stays.
 fn add_emus(tid: &str, fakelib: &Path, dlc: bool, pgo_off: bool, mut playgo: impl FnMut() -> bool) -> Result<()> {
@@ -1249,14 +1250,15 @@ fn add_emus(tid: &str, fakelib: &Path, dlc: bool, pgo_off: bool, mut playgo: imp
         }
         let version = if is_dlc { &versions.0 } else { &versions.1 };
         let (dest, what) = match f {
-            // pgo_stub: playgo() only fills the import memo here (an old stub is upgraded either
-            // way), so the UI offers the per-game switch for this game too.
-            Some((have, true, _)) => {
-                if !is_dlc {
-                    playgo();
-                }
-                (have, "upgraded")
+            // A PlayGo stub the game or backport ships is never replaced, even a known older pgo_stub: games ship it
+            // with the data it reads (Ghost of Tsushima PPSA03208 stays black with pgo_stub 0.6). playgo() only fills
+            // the import memo here, so the UI offers the per-game switch for this game too.
+            Some(_) if !is_dlc => {
+                playgo();
+                log!("{tid}: fakelib: kept the game's {name}");
+                continue;
             }
+            Some((have, true, _)) => (have, "upgraded"),
             Some(_) => continue,
             // The eboot is read only when still needed.
             None if (if is_dlc { dlc } else { playgo() }) => (fakelib.join(name), "added"),
