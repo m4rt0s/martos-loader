@@ -20,6 +20,7 @@ mod net;
 mod register;
 mod scan;
 mod shutdown;
+mod smb;
 mod storage;
 mod update;
 mod web;

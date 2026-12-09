@@ -22,6 +22,8 @@ for src in ps5/shim/freebsd11.c ps5/shim/syscalls.S ps5/entry.c ps5/compat.c ps5
   name=$(basename "${src%.*}")
   "$cc" -O2 -Wall -Wextra -Werror -c "$src" -o "$out/shim/$name.o"
 done
+smb_inc="$PS5_PAYLOAD_SDK/target/user/homebrew/include"
+"$cc" -O2 -Wall -Wextra -Werror -I"$smb_inc" -c ps5/smb.c -o "$out/shim/smb.o"
 "$cc" -O2 -Wall -Wextra -Werror -I/opt/sqlite -c ps5/appdb.c -o "$out/shim/appdb.o"
 # The SQLite amalgamation (Dockerfile) is third-party code: no -Werror.
 "$cc" -Os -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 \
