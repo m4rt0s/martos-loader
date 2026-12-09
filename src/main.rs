@@ -19,6 +19,7 @@ mod launch;
 mod net;
 mod register;
 mod scan;
+mod shares;
 mod shutdown;
 mod smb;
 mod storage;

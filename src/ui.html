@@ -913,11 +913,13 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .row.col { display: block; }
 .row .lbl { font-size: 1.1rem; font-weight: 500; }
 .row .hint { display: block; margin-top: 0.15rem; font-size: 1.1rem; color: var(--muted); }
-.row textarea, .row input[type="number"], .row select, .fltools input {
+.row textarea, .row input[type="number"], .row input[type="text"], .row input[type="password"], .row select, .fltools input {
   font: inherit; color: var(--ink); background: var(--control); border: 1px solid transparent;
   border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3);
 }
 .row textarea { display: block; width: 100%; min-height: 5.5rem; margin-top: var(--space-3); font-family: var(--font-mono); font-size: 1.1rem; resize: vertical; }
+.row input[type="text"], .row input[type="password"] { width: 20rem; max-width: 100%; }
+.netpath { margin: 0 0 var(--space-3); font: 1.1rem var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
 .row input[type="number"] { width: 8rem; text-align: right; font-variant-numeric: tabular-nums; }
 .row select { max-width: 30rem; min-width: 0; }
 .row select option { background: var(--surface); color: var(--ink); }
@@ -1369,6 +1371,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       <button class="seg-opt" type="button" id="itab-run" data-itab="run"><span data-i18n="itRun">Running</span></button>
       <button class="seg-opt" type="button" id="itab-pd" data-itab="pd"><span data-i18n="gPatches">Patches and DLC</span> <span class="count" id="itab-pd-n"></span></button>
       <button class="seg-opt" type="button" id="itab-kept" data-itab="kept"><span data-i18n="itKept">Already installed</span> <span class="count" id="itab-kept-n"></span></button>
+      <button class="seg-opt" type="button" id="itab-net" data-itab="net"><span data-i18n="itNet">Network</span></button>
     </div>
     <div class="ipane" data-ipane="run">
     <p class="dstats ihint" id="irunnone" data-i18n="irunNone">Nothing is installing right now.</p>
@@ -1400,6 +1403,36 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       <p class="bphint ihint" data-i18n="keptHint">These are installed. Deleting the .pkg frees the drive and keeps the game.</p>
       <div id="keptlist"></div>
       <p class="dstats ihint" id="keptnone" hidden data-i18n="keptNone">No installed game has its .pkg in the scan folders.</p>
+    </section>
+    </div>
+    <div class="ipane" data-ipane="net" hidden>
+    <section class="group" aria-labelledby="itab-net">
+      <p class="bphint ihint" data-i18n="netHint">Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.</p>
+      <p class="msg err" id="netmsg" role="alert"></p>
+      <div id="netlist"></div>
+      <p class="dstats ihint" id="netnone" hidden data-i18n="netNone">No network share saved yet.</p>
+      <button class="small primary" type="button" id="netadd" data-i18n="netAdd">Add a share</button>
+    </section>
+    <section class="group" id="netform" aria-labelledby="g-netform" hidden>
+      <h3 id="g-netform" data-i18n="netFormTitle">Network share</h3>
+      <label class="row"><span class="lbl" data-i18n="netName">Name</span><input type="text" id="n_name" autocomplete="off"></label>
+      <label class="row"><span><span class="lbl" data-i18n="netHost">Server</span><span class="hint" data-i18n="netHostHint">Name or IP address, e.g. 192.168.0.10</span></span><input type="text" id="n_host" autocomplete="off"></label>
+      <label class="row"><span class="lbl" data-i18n="netShare">Share</span><input type="text" id="n_share" autocomplete="off"></label>
+      <label class="row"><span><span class="lbl" data-i18n="netDir">Folder</span><span class="hint" data-i18n="netDirHint">Where browsing starts, inside the share. Empty = the root.</span></span><input type="text" id="n_dir" autocomplete="off"></label>
+      <label class="row"><span><span class="lbl" data-i18n="netUser">User</span><span class="hint" data-i18n="netUserHint">Empty = guest.</span></span><input type="text" id="n_user" autocomplete="off"></label>
+      <label class="row"><span><span class="lbl" data-i18n="netPass">Password</span><span class="hint" id="n_passhint"></span></span><input type="password" id="n_pass" autocomplete="off"></label>
+      <label class="row"><span class="lbl" data-i18n="netDomain">Domain</span><input type="text" id="n_domain" autocomplete="off"></label>
+      <div class="bprow"><button class="small primary" type="button" id="netsave" data-i18n="save">Save</button>
+        <button class="small" type="button" id="netcancel" data-i18n="cancel">Cancel</button></div>
+    </section>
+    <section class="group" id="netbrowse" aria-labelledby="g-netbrowse" hidden>
+      <h3 id="g-netbrowse" data-i18n="netBrowse">Browse</h3>
+      <p class="netpath" id="netpath"></p>
+      <div class="bprow"><button class="small" type="button" id="netup" data-i18n="netUp">Up</button>
+        <button class="small" type="button" id="netclose" data-i18n="netClose">Close</button></div>
+      <p class="dstats ihint" id="netloading" hidden data-i18n="netLoading">Loading...</p>
+      <div id="netentries"></div>
+      <p class="dstats ihint" id="netempty" hidden data-i18n="netEmpty">No folders or .pkg files here.</p>
     </section>
     </div>
   </div>
@@ -1886,6 +1919,7 @@ var MSG = {
     driveStats: '{used} used · {free} free · {total} total', driveGames: '{n} games · {size}', driveNoGames: 'No games',
     showGames: 'Show games', noDrives: 'No drives found.',
     hiddenTab: 'Hidden', hide: 'Hide', unhide: 'Unhide', hdUnhideAll: 'Unhide all',
+    itNet: 'Network', netHint: 'Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.', netNone: 'No network share saved yet.', netAdd: 'Add a share', netFormTitle: 'Network share', netName: 'Name', netHost: 'Server', netHostHint: 'Name or IP address, e.g. 192.168.0.10', netShare: 'Share', netDir: 'Folder', netDirHint: 'Where browsing starts, inside the share. Empty = the root.', netUser: 'User', netUserHint: 'Empty = guest.', netPass: 'Password', netPassKept: 'Leave empty to keep the saved password.', netDomain: 'Domain', netBrowse: 'Browse', netUp: 'Up', netClose: 'Close', netLoading: 'Loading...', netEmpty: 'No folders or .pkg files here.', netOpen: 'Open', netEdit: 'Edit', netDelete: 'Delete', netSure: 'Delete? Press again', netFolder: 'Folder', netFailed: 'Network share: {error}',
     itRun: 'Running', itKept: 'Already installed', irunNone: 'Nothing is installing right now.', keptNone: 'No installed game has its .pkg in the scan folders.',
     hdDelText: 'It is deleted from the drive: {path}. This cannot be undone.', hdDelFailed: 'Could not delete: {error}',
     dupTab: 'Duplicates',
@@ -5725,7 +5759,7 @@ $('bpall').onclick = function () {
 };
 function driveButtons(id) {
   var at = '#' + (id || 'drivelist');
-  return Array.prototype.slice.call(document.querySelectorAll(at + ' button, ' + at + ' input[type="checkbox"], ' + at + ' input[type="text"]'))
+  return Array.prototype.slice.call(document.querySelectorAll(at + ' button, ' + at + ' input[type="checkbox"], ' + at + ' input[type="text"], ' + at + ' input[type="password"]'))
     .filter(function (b) { return b.offsetWidth > 0 && !b.disabled; });
 }
 function setDriveFilter(mount) {
@@ -5854,7 +5888,7 @@ async function loadInstall() {
 }
 // Rail item: shown while an install runs, something is listed (count) or its screen is open.
 function renderInstallTab() {
-  var i = instInfo(), tab = $('tab-install'), hide = !i.running && !(i.count > 0) && $('install').hidden;
+  var i = instInfo(), tab = $('tab-install'), hide = false;
   // Hiding the focused item would drop focus to the page (D-pad stuck): move it to the open screen's item.
   if (hide && !tab.hidden && document.activeElement === tab) focusRail();
   tab.hidden = hide;
@@ -5959,8 +5993,138 @@ function renderItabs(running, npd, nkept) {
   $('irunnone').hidden = running;
 }
 each('#itabs .seg-opt', function (b) {
-  b.onclick = function () { itab = b.getAttribute('data-itab'); renderInstall(); };
+  b.onclick = function () { itab = b.getAttribute('data-itab'); renderInstall(); if (itab === 'net') loadShares(); };
 });
+// Network shares (Install > Network): saved SMB connections (the password never comes back from the
+// payload) and a folder browser listing each folder's subfolders and .pkg files.
+var shares = [], netEditId = null, netAsk = null, netBr = null, netReq = 0;
+function netMsg(text) { live($('netmsg'), text ? function () { return text; } : null); }
+async function netCall(path, body) {
+  var r = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(body) });
+  if (!r.ok) throw new Error((await r.text()) || 'HTTP ' + r.status);
+  return r.status === 204 ? null : r.json();
+}
+async function loadShares() {
+  try {
+    var v = await netCall('/api/shares');
+    shares = Array.isArray(v) ? v : [];
+    netMsg('');
+  } catch (e) {
+    netMsg(t('netFailed', { error: e.message }));
+  }
+  renderNet();
+}
+function netFocusBack() { var l = driveButtons('install'); if (noFocus() && l.length) l[0].focus(); }
+function renderNet() {
+  var box = $('netlist');
+  box.textContent = '';
+  shares.forEach(function (c) {
+    var row = el('div', 'bprow'), name = el('div', 'bpname');
+    name.appendChild(el('b', null, c.name));
+    name.appendChild(el('span', null, '\\\\' + c.host + '\\' + c.share + (c.dir ? '\\' + c.dir.replace(/\//g, '\\') : '') + (c.user ? ' · ' + c.user : '')));
+    row.appendChild(name);
+    var b1 = el('button', 'small primary', t('netOpen')), b2 = el('button', 'small', t('netEdit')),
+      b3 = el('button', 'small danger', netAsk === c.id ? t('netSure') : t('netDelete'));
+    b1.type = b2.type = b3.type = 'button';
+    b1.onclick = function () { netOpen(c, ''); };
+    b2.onclick = function () { netForm(c); };
+    b3.onclick = function () { netDelete(c); };
+    row.appendChild(b1); row.appendChild(b2); row.appendChild(b3);
+    box.appendChild(row);
+  });
+  $('netnone').hidden = shares.length > 0;
+  $('netform').hidden = netEditId === null;
+  $('netbrowse').hidden = !netBr;
+  if (netBr) {
+    setText($('netpath'), '\\\\' + netBr.c.host + '\\' + netBr.c.share + '\\' + [netBr.c.dir, netBr.path].filter(Boolean).join('/').replace(/\//g, '\\'));
+    $('netup').hidden = !netBr.path;
+    $('netloading').hidden = !netBr.loading;
+    var ent = netBr.entries || [], list = $('netentries');
+    list.textContent = '';
+    ent.forEach(function (e) {
+      var row = el('div', 'bprow'), name = el('div', 'bpname');
+      name.appendChild(el('b', null, e.name));
+      name.appendChild(el('span', null, e.is_dir ? t('netFolder') : '.pkg'));
+      row.appendChild(name);
+      if (e.is_dir) {
+        var b = el('button', 'small', t('netOpen'));
+        b.type = 'button';
+        b.onclick = function () { netOpen(netBr.c, (netBr.path ? netBr.path + '/' : '') + e.name); };
+        row.appendChild(b);
+      } else row.appendChild(el('span', 'pdsize', fmtSize(e.size)));
+      list.appendChild(row);
+    });
+    $('netempty').hidden = netBr.loading || !!netBr.error || ent.length > 0;
+  }
+}
+function netForm(c) {
+  netEditId = c ? c.id : '';
+  $('n_name').value = c ? c.name : '';
+  $('n_host').value = c ? c.host : '';
+  $('n_share').value = c ? c.share : '';
+  $('n_dir').value = c ? c.dir : '';
+  $('n_user').value = c ? c.user : '';
+  $('n_pass').value = '';
+  $('n_domain').value = c ? c.domain : '';
+  setText($('n_passhint'), c && c.has_pass ? t('netPassKept') : '');
+  renderNet();
+  $('n_name').focus();
+}
+$('netadd').onclick = function () { netForm(null); };
+$('netcancel').onclick = function () { netEditId = null; renderNet(); netFocusBack(); };
+$('netsave').onclick = async function () {
+  var body = { name: $('n_name').value, host: $('n_host').value, share: $('n_share').value, dir: $('n_dir').value,
+    user: $('n_user').value, domain: $('n_domain').value };
+  if (netEditId) body.id = netEditId;
+  if ($('n_pass').value !== '' || !netEditId) body.pass = $('n_pass').value;
+  try {
+    await netCall('/api/shares', body);
+    netEditId = null;
+    netMsg('');
+    await loadShares();
+    netFocusBack();
+  } catch (e) {
+    netMsg(t('netFailed', { error: e.message }));
+  }
+};
+async function netDelete(c) {
+  if (netAsk !== c.id) { netAsk = c.id; renderNet(); return; }
+  netAsk = null;
+  try {
+    await netCall('/api/shares/delete', { id: c.id });
+    if (netBr && netBr.c.id === c.id) netBr = null;
+    await loadShares();
+  } catch (e) {
+    netMsg(t('netFailed', { error: e.message }));
+  }
+  netFocusBack();
+}
+async function netOpen(c, path) {
+  var req = ++netReq;
+  netBr = { c: c, path: path, entries: [], loading: true };
+  netMsg('');
+  renderNet();
+  try {
+    var v = await netCall('/api/shares/browse', { id: c.id, path: path });
+    if (req !== netReq || !netBr) return;
+    netBr.entries = Array.isArray(v.entries) ? v.entries : [];
+    netBr.path = v.path || '';
+  } catch (e) {
+    if (req !== netReq || !netBr) return;
+    netBr.error = true;
+    netMsg(t('netFailed', { error: e.message }));
+  }
+  if (netBr) netBr.loading = false;
+  renderNet();
+  netFocusBack();
+}
+$('netup').onclick = function () {
+  if (!netBr) return;
+  var parts = netBr.path.split('/');
+  parts.pop();
+  netOpen(netBr.c, parts.join('/'));
+};
+$('netclose').onclick = function () { netReq++; netBr = null; renderNet(); netFocusBack(); };
 async function instPost(path, body) {
   live($('imsg'), null);
   instLoadErr = false;

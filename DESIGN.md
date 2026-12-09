@@ -763,6 +763,15 @@ snapshot is taken, an unchanged terminal record is not read as done, and a failu
 Installing a debug FPKG needs kstuff, fpkg-enable and ppr-patch on the console; the installer's error codes are
 shown with dump-forge's hint texts.
 
+### Network shares (`src/shares.rs`, `src/smb.rs`, `ps5/smb.c`)
+The Install screen's Network tab saves SMB connections and browses their folders. Connections live in
+`/data/krakenmount/shares.json` (mode 0600; `id`, `name`, `host`, `share`, `user`, `pass`, `domain`, `dir`), not in
+`config.toml`: the web UI never receives a password (`has_pass` only; a save without `pass` keeps the stored one).
+`host`, `share` and `dir` are checked (no control characters, no slashes in host/share, no `..`). One connected
+`smb::Share` per connection is kept; a failed browse drops it and retries once on a new session. Browsing lists a
+folder's subfolders and `.pkg` files (folders first, 5000 entries at most) and blocks its request thread up to the
+SMB timeout (30 s). Installing from a share is not wired yet.
+
 ## Crash report (`src/crash.rs`)
 When an app crashes, the console writes `/user/devlog/system/sce_coredumps.0/<TID>_<n>/` (also seen as
 `/devlog/...`) with `prosperocore-<n>-0x<pid>-<process>.prosperodmp` inside, and deletes the folder
@@ -1008,6 +1017,7 @@ pub fn busy_tid() -> Option<String>;                                // the runni
 pub fn active() -> bool;                                            // an install runs or is queued
 pub fn appinst_busy() -> bool;                                      // a long sceAppInstUtil call (AppInst holder or submit) runs or waits
 pub fn serve_conn(conn: std::net::TcpStream, head: &str);           // a loopback GET|HEAD /pkg/... from web.rs
+// shares.rs: list_json, upsert(&Value), delete(id), connect(id) -> Arc<smb::Share>, drop_live(id), browse(id, rel)
 // ps5/smb.c: km_smb_connect/disconnect/error/stat/opendir/readdir/closedir/open/pread/close (libsmb2, src/smb.rs)
 // ps5/installer.c: km_appinst_begin/end, km_pkg_install, km_pkg_status, km_addcont_installed, km_pkg_cancel
 
@@ -1284,6 +1294,10 @@ answers, and two copies would scan at once. The install fails and its marker mea
 - `POST /api/install`, body = the path of a library or duplicate `.pkg` game (the duplicate of an installed title is
   its Update) or of a patch/DLC package -> 204 queued; 404 not in the last scan; 400 empty body, a non-pkg source, a
   patch whose game is not installed; 409 already queued or running. No refusal while a game runs (the job waits).
+- `GET /api/shares` -> `[{id, name, host, share, user, domain, dir, has_pass}]`; `POST /api/shares`, body `{id?, name, host,
+  share, user, pass?, domain, dir}` -> the saved row (400 with the reason); `POST /api/shares/delete`, body `{id}` -> 204
+  (404 unknown); `POST /api/shares/browse`, body `{id, path}` -> `{path, entries: [{name, is_dir, size}]}` (502 with the
+  SMB error). `path` is relative to the share's `dir`.
 - `POST /api/install/cancel` -> 204; 404 when nothing runs (also once the job returned: its result is recorded and
   `current` cleared at once).
 - `POST /api/install/delete-source`, body = a `kept` row's path -> 204 after: `State::work` free (else 409), not
