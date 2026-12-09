@@ -1008,6 +1008,7 @@ pub fn busy_tid() -> Option<String>;                                // the runni
 pub fn active() -> bool;                                            // an install runs or is queued
 pub fn appinst_busy() -> bool;                                      // a long sceAppInstUtil call (AppInst holder or submit) runs or waits
 pub fn serve_conn(conn: std::net::TcpStream, head: &str);           // a loopback GET|HEAD /pkg/... from web.rs
+// ps5/smb.c: km_smb_connect/disconnect/error/stat/opendir/readdir/closedir/open/pread/close (libsmb2, src/smb.rs)
 // ps5/installer.c: km_appinst_begin/end, km_pkg_install, km_pkg_status, km_addcont_installed, km_pkg_cancel
 
 // main.rs (shared version compare, used by cache.rs for ampr-emu-ng identities)
