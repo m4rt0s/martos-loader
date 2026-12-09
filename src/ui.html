@@ -5993,6 +5993,7 @@ function renderInstall() {
   renderItabs(!!c || q.length > 0, pd.length, kept.length);
   var cache = (state && state.cache) || {};
   setText($('idelhint'), t('idelHint') + ' ' + t('idelFree', { free: gb(cache.free) }));
+  renderNet();
   if (cfg) $('i_del').checked = cfg.install_delete_source === true;
 }
 // The Install screen's tabs: Running (with the After install switch) until another is chosen.
@@ -6010,7 +6011,7 @@ each('#itabs .seg-opt', function (b) {
 });
 // Network shares (Install > Network): saved SMB connections (the password never comes back from the
 // payload) and a folder browser listing each folder's subfolders and .pkg files.
-var shares = [], netEditId = null, netAsk = null, netBr = null, netReq = 0;
+var shares = [], netEditId = null, netAsk = null, netBr = null, netReq = 0, netSig = '';
 function netMsg(text) { live($('netmsg'), text ? function () { return text; } : null); }
 async function netCall(path, body) {
   var r = await fetch(path, body === undefined ? { cache: 'no-store' } : { method: 'POST', body: JSON.stringify(body) });
@@ -6051,7 +6052,17 @@ var NET_ICON = {
 function netSub(c) {
   return [c.host, [c.share].concat(c.dir ? c.dir.split('/') : []).join(' / '), c.user].filter(Boolean).join(' · ');
 }
+function netInstallView(e) {
+  var st = instState(e.job), failed = instFailed(instResults()[e.job]);
+  return { st: st, failed: failed, text: st === 'current' ? t('installingPct', { p: instPercent() }) : st === 'queued' ? t('iQueued') : failed ? t('reinstall') : t('install') };
+}
 function renderNet() {
+  // Rebuilt only when what it shows changed (every install poll calls it), so focus stays put.
+  var views = netBr && netBr.entries ? netBr.entries.map(function (e) { return e.job ? netInstallView(e) : null; }) : [];
+  var sig = JSON.stringify([shares, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
+  if (sig === netSig) return;
+  netSig = sig;
+  var had = document.activeElement && $('netentries').contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
   var box = $('netlist');
   box.textContent = '';
   shares.forEach(function (c) {
@@ -6094,6 +6105,7 @@ function renderNet() {
       b.appendChild(netIcon(NET_ICON.folder));
       b.appendChild(el('span', 'nm', e.name));
       b.appendChild(netIcon(NET_ICON.more));
+      b.setAttribute('data-id', 'd:' + e.name);
       b.onclick = function () { netOpen(netBr.c, (netBr.path ? netBr.path + '/' : '') + e.name); };
       list.appendChild(b);
     } else {
@@ -6101,9 +6113,26 @@ function renderNet() {
       row.appendChild(netIcon(NET_ICON.file));
       row.appendChild(el('span', 'nm', e.name));
       row.appendChild(el('span', 'sz', fmtSize(e.size)));
+      var v = netInstallView(e), b = el('button', 'small primary', v.text);
+      b.type = 'button';
+      b.disabled = !!v.st;
+      b.setAttribute('data-id', 'i:' + e.job);
+      b.setAttribute('aria-label', v.text + ' ' + e.name);
+      b.onclick = function () {
+        if (document.activeElement === b) $('netentries')._had = 'i:' + e.job;
+        b.disabled = true;
+        instPost('/api/install/net', JSON.stringify({ id: netBr.c.id, path: (netBr.path ? netBr.path + '/' : '') + e.name }));
+      };
+      row.appendChild(b);
       list.appendChild(row);
     }
   });
+  var want = had || list._had;
+  list._had = null;
+  if (want) {
+    var back = Array.prototype.filter.call(list.querySelectorAll('button'), function (b) { return b.getAttribute('data-id') === want && !b.disabled; })[0];
+    if (back) back.focus(); else if (noFocus()) netFocusBack();
+  }
   $('netempty').hidden = netBr.loading || !!netBr.error || ent.length > 0;
 }
 function netForm(c) {
