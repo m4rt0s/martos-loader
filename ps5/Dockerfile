@@ -6,7 +6,7 @@
 # snapshot.debian.org date if that ever bites.
 FROM rust:1.100.0-slim-trixie@sha256:24516ae4487ab804e3db145c93f7240e58e225587ab9b7c62ea31a218727bf67
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates clang-19 lld-19 llvm-19 make curl unzip python3 \
+    ca-certificates clang-19 lld-19 llvm-19 make cmake curl unzip python3 \
     && rm -rf /var/lib/apt/lists/*
 ENV PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk LLVM_CONFIG=/usr/bin/llvm-config-19
 ENV PATH=/usr/lib/llvm-19/bin:$PATH
@@ -26,6 +26,24 @@ RUN curl -fsSL --proto =https --retry 3 "$SQLITE_URL" -o /tmp/sqlite.zip \
     && echo "$SQLITE_SHA256  /tmp/sqlite.zip" | sha256sum -c - \
     && unzip -q /tmp/sqlite.zip -d /tmp && mv /tmp/sqlite-amalgamation-3460100 /opt/sqlite \
     && rm /tmp/sqlite.zip && test -f /opt/sqlite/sqlite3.c && test -f /opt/sqlite/sqlite3.h
+# libsmb2 6.2 (LGPL-2.1), an SMB2/3 client for the Install tab's network shares. Built as pacbrew's
+# ps5-payload-libsmb2 does (same tarball and SHA-256), into the SDK sysroot: libsmb2.a under
+# $PS5_PAYLOAD_SDK/target/user/homebrew/lib, headers in .../include/smb2.
+SHELL ["/bin/bash", "-ec"]
+ARG LIBSMB2_URL=https://github.com/sahlberg/libsmb2/archive/refs/tags/libsmb2-6.2.tar.gz
+ARG LIBSMB2_SHA256=8e1f9efc6b2e0f6546f0fe121ac0ddf4fc2f0908ae5a6bd1f185be7c9e0bcbb3
+RUN curl -fsSL --proto =https --retry 3 "$LIBSMB2_URL" -o /tmp/libsmb2.tar.gz \
+    && echo "$LIBSMB2_SHA256  /tmp/libsmb2.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/libsmb2.tar.gz -C /tmp && rm /tmp/libsmb2.tar.gz \
+    && cd /tmp/libsmb2-libsmb2-6.2 \
+    && . "$PS5_PAYLOAD_SDK/toolchain/prospero.sh" \
+    && "$CMAKE" -DCMAKE_BUILD_TYPE=Release -B build -S . \
+    && make -C build -j"$(nproc)" && make -C build install \
+    && "$PS5_CROSS_FIX_ROOT" "$DESTDIR/$PREFIX" \
+    && cd / && rm -rf /tmp/libsmb2-libsmb2-6.2 \
+    && test -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/libsmb2.a" \
+    && test -f "$PS5_PAYLOAD_SDK/target/user/homebrew/include/smb2/libsmb2.h"
+SHELL ["/bin/sh", "-c"]
 # The image ships 1.100.0: rustup installs the patch release (build-std: no prebuilt std target needed).
 RUN rustup toolchain install 1.100.1 --profile minimal --component rust-src
 COPY prepare-rust-std.py /tmp/

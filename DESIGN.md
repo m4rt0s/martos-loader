@@ -1341,7 +1341,7 @@ each release carries `payloads.json` (a custom repository, `https://github.com/q
 `cargo check --workspace --locked --target x86_64-unknown-freebsd` (fast, host; CI runs it with `RUSTFLAGS=-Dwarnings`). The main
 crate builds only for the PS5 target, so it has no tests; the pkg crate's crypto tests run on the host:
 `cargo test -p kraken-mount-pkg --locked`. CI (`check` job) also runs `node --check` on the script of `src/ui.html`.
-Full payload: `ps5/build.sh` (Docker).
+Full payload: `ps5/build.sh` (Docker). The image (`ps5/Dockerfile`) also builds libsmb2 6.2 (pinned SHA-256, LGPL-2.1) into the SDK's `homebrew/` sysroot, for the network shares of the Install tab.
 Release (`.github/workflows/build.yml`, on a `v*` tag): checkout, the tag must equal `v` + Cargo.toml's version,
 `sha256sum -c SHA256SUMS`, then `ps5/make-payloads-json.sh kraken-mount.elf payloads.json`, and a draft release with
 `kraken-mount.elf`, `SHA256SUMS` and `payloads.json` (not in SHA256SUMS).

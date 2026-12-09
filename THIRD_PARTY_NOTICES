@@ -29,6 +29,8 @@ below, whose terms require these notices to accompany binary distributions.
   cfg-if 1.0.4, hashbrown 0.17.1, libc 0.2.189, rustc-demangle 0.1.28.
 - SQLite 3.46.1 (the amalgamation, ps5/appdb.c): public domain, no license text required. See
   https://www.sqlite.org/copyright.html.
+- libsmb2 6.2 (ps5/Dockerfile, linked statically into the payload): LGPL-2.1-or-later.
+  https://github.com/sahlberg/libsmb2
 - compiler_builtins 0.1.160 (part of the standard library build): MIT AND Apache-2.0 WITH
   LLVM-exception; its full license text is at the end of this file.
 
