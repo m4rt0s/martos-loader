@@ -721,6 +721,10 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
             if crate::install::cancel() { no_content() } else { reply(404, "text/plain", "no install is running") }
         }
         ("POST", "/api/install/delete-source") => delete_source(state, body),
+        ("GET", "/api/shares") => reply(200, "application/json", crate::shares::list_json().to_string()),
+        ("POST", "/api/shares") => post_share(body),
+        ("POST", "/api/shares/delete") => post_share_delete(body),
+        ("POST", "/api/shares/browse") => post_share_browse(body),
         ("GET", "/api/ampr") => reply(200, "application/json", crate::ampr_status().to_string()),
         // The UI's "Update now": forced, one attempt, answered when done (one thread per request).
         ("POST", "/api/ampr/update") => match crate::ampr_update(state, true, 1) {
@@ -1372,6 +1376,52 @@ fn install_summary(state: &State, games: &[Game], installed: &HashMap<&str, (&st
     let percent = current.as_ref().filter(|j| j.total_bytes > 0)
         .map(|j| (j.done_bytes.saturating_mul(100) / j.total_bytes).min(100) as u8);
     serde_json::json!({"running": current.is_some(), "percent": percent, "count": queue.len() + can.len() + kept.len()})
+}
+
+fn json_body(body: &[u8]) -> Result<serde_json::Value, Reply> {
+    serde_json::from_slice(body).map_err(|e| reply(400, "text/plain", format!("body: {e}")))
+}
+
+/// POST /api/shares, body = {id?, name, host, share, user, pass?, domain, dir}: adds or replaces a saved
+/// network share; answers its row (no password).
+fn post_share(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match crate::shares::upsert(&v) {
+        Ok(row) => reply(200, "application/json", row.to_string()),
+        Err(e) => reply(400, "text/plain", e),
+    }
+}
+
+/// POST /api/shares/delete, body = {id}.
+fn post_share_delete(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match crate::shares::delete(v["id"].as_str().unwrap_or_default()) {
+        Ok(()) => no_content(),
+        Err(e) => reply(404, "text/plain", e),
+    }
+}
+
+/// POST /api/shares/browse, body = {id, path}: the folders and .pkg files of a path of a saved share
+/// (blocks while the server answers: one thread per request, SMB timeout 30 s).
+fn post_share_browse(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let id = v["id"].as_str().unwrap_or_default();
+    match crate::shares::browse(id, v["path"].as_str().unwrap_or_default()) {
+        Ok(r) => reply(200, "application/json", r.to_string()),
+        Err(e) => {
+            log!("shares {id}: browse failed: {e}");
+            reply(502, "text/plain", e)
+        }
+    }
 }
 
 /// The path a POST body names; Err: 400.
