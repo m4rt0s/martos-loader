@@ -200,6 +200,19 @@ impl Seek for SmbFile {
     }
 }
 
+impl crate::scan::ReadAt for SmbFile {
+    fn read_full(&self, buf: &mut [u8], off: u64) -> io::Result<()> {
+        let mut done = 0;
+        while done < buf.len() {
+            match self.read_at(&mut buf[done..], off + done as u64)? {
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                n => done += n,
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Drop for SmbFile {
     fn drop(&mut self) {
         let g = self.share.lock();

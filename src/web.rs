@@ -722,6 +722,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         }
         ("POST", "/api/install/delete-source") => delete_source(state, body),
         ("GET", "/api/shares") => reply(200, "application/json", crate::shares::list_json().to_string()),
+        ("POST", "/api/install/net") => post_install_net(body),
         ("POST", "/api/shares") => post_share(body),
         ("POST", "/api/shares/delete") => post_share_delete(body),
         ("POST", "/api/shares/browse") => post_share_browse(body),
@@ -1392,6 +1393,27 @@ fn post_share(body: &[u8]) -> Reply {
     match crate::shares::upsert(&v) {
         Ok(row) => reply(200, "application/json", row.to_string()),
         Err(e) => reply(400, "text/plain", e),
+    }
+}
+
+/// POST /api/install/net, body = {id, path}: queues the .pkg at `path` (relative to the share's folder) of a saved
+/// network share. Reads the package header over SMB first (blocks up to the SMB timeout).
+fn post_install_net(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (id, path) = (v["id"].as_str().unwrap_or_default(), v["path"].as_str().unwrap_or_default());
+    let (pkg, net) = match crate::shares::net_package(id, path) {
+        Ok(x) => x,
+        Err(e) => {
+            log!("install {id}/{path}: {e}");
+            return reply(400, "text/plain", e);
+        }
+    };
+    match crate::install::enqueue(crate::install::Item::Net(pkg, net)) {
+        Ok(()) => no_content(),
+        Err((code, msg)) => reply(code, "text/plain", msg),
     }
 }
 

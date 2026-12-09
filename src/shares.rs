@@ -198,6 +198,16 @@ pub fn drop_live(id: &str) {
     live().as_mut().map(|m| m.remove(id));
 }
 
+/// The path inside the share of `rel` (relative to the connection's folder).
+fn full_path(c: &Conn, rel: &str) -> String {
+    [c.dir.as_str(), rel.trim_matches(['/', '\\'])].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("/")
+}
+
+/// The install job id of a file of a share: `smb://<share id>/<path inside the share>`.
+fn job_id(c: &Conn, rel: &str) -> String {
+    format!("smb://{}/{}", c.id, full_path(c, rel))
+}
+
 fn is_pkg(name: &str) -> bool {
     name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".pkg")
 }
@@ -210,7 +220,7 @@ pub fn browse(id: &str, rel: &str) -> Result<Value, String> {
     }
     let c = conn(id)?;
     let rel = rel.trim_matches(['/', '\\']);
-    let full = [c.dir.as_str(), rel].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("/");
+    let full = full_path(&c, rel);
     let list = |share: &Arc<Share>| share.list(&full, BROWSE_MAX);
     // A kept session the server dropped fails: one retry on a new connection.
     let entries = match connect(id).and_then(|s| list(&s)) {
@@ -224,6 +234,38 @@ pub fn browse(id: &str, rel: &str) -> Result<Value, String> {
     rows.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     Ok(json!({
         "path": rel,
-        "entries": rows.iter().map(|e| json!({"name": e.name, "is_dir": e.is_dir, "size": e.size})).collect::<Vec<_>>(),
+        "entries": rows.iter().map(|e| {
+            let job = (!e.is_dir).then(|| job_id(&c, &format!("{rel}/{}", e.name)));
+            json!({"name": e.name, "is_dir": e.is_dir, "size": e.size, "job": job})
+        }).collect::<Vec<_>>(),
     }))
+}
+
+/// The package at `rel` of share `id`, classified from its headers (a few small reads), as the install queue takes it.
+pub fn net_package(id: &str, rel: &str) -> Result<(crate::scan::Package, crate::install::NetRef), String> {
+    if !safe_path(rel) || !is_pkg(rel) {
+        return Err("expected the path of a .pkg inside the share".into());
+    }
+    let c = conn(id)?;
+    let path = full_path(&c, rel);
+    let open = || connect(id)?.open(&path);
+    let file = open().or_else(|_| {
+        drop_live(id);
+        open()
+    })?;
+    let len = file.len();
+    let (kind, content_id, title_id, name, version) = crate::scan::class_from(&file, len)
+        .map_err(|e| format!("cannot read the package header: {e}"))?
+        .ok_or("not a PS5 package")?;
+    let pkg = crate::scan::Package {
+        path: std::path::PathBuf::from(job_id(&c, rel)),
+        kind,
+        content_id: content_id.clone(),
+        title_id,
+        title_name: name,
+        version,
+        size: len,
+        drive: "network".into(),
+    };
+    Ok((pkg, crate::install::NetRef { share_id: id.to_string(), path, content_id }))
 }

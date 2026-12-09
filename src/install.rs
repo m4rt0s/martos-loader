@@ -13,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::scan::{self, Kind, PkgKind, Source};
+use crate::smb::Share;
 use crate::web::State;
 
 extern "C" {
@@ -150,6 +151,17 @@ const LAST_MODIFIED: &str = "Wed, 01 Jan 2025 00:00:00 GMT";
 pub enum Item {
     Game(Source),
     Pkg(scan::Package),
+    /// A package on a network share: its classified header (`path` = the job id, `smb://<share>/<path>`) and where to read it.
+    Net(scan::Package, NetRef),
+}
+
+/// A package on a saved network share (src/shares.rs).
+#[derive(Clone)]
+pub struct NetRef {
+    pub share_id: String,
+    /// The file's path inside the share.
+    pub path: String,
+    pub content_id: String,
 }
 
 /// One install, as the UI sees it.
@@ -174,6 +186,8 @@ struct Entry {
     job: Job,
     /// The .pkg, as a source (path checks of the delete-after-install option).
     src: Source,
+    /// Set for a package on a network share: `src.path` is then only its job id.
+    net: Option<NetRef>,
 }
 
 #[derive(Default)]
@@ -416,24 +430,32 @@ pub fn init(state: Arc<State>) {
 
 /// Queues `item`; starts the job thread when none runs (it exits once the queue is empty).
 pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
-    let (src, kind) = match item {
+    let pkg_item = |p: scan::Package| {
+        let kind = match p.kind {
+            PkgKind::Base if crate::installed::is_installed(&p.title_id) => "update",
+            PkgKind::Base => "game",
+            PkgKind::Patch => "patch",
+            PkgKind::Dlc => "dlc",
+        };
+        let src = Source { path: p.path, kind: Kind::Pkg, title_id: p.title_id, title_name: p.title_name,
+            version: p.version, drive: p.drive, size: p.size, backport: None, image: None };
+        (src, kind)
+    };
+    let (src, kind, net) = match item {
         // An install run through ng: its source is the console's own app.pkg (installing it over itself).
         Item::Game(src) if crate::scan::installed_pkg(&src) => return Err((409, "already installed".into())),
         Item::Game(src) if src.kind == Kind::Pkg => {
             let kind = if crate::installed::is_installed(&src.title_id) { "update" } else { "game" };
-            (src, kind)
+            (src, kind, None)
         }
         Item::Game(_) => return Err((400, "only a .pkg game installs".into())),
         Item::Pkg(p) => {
-            let kind = match p.kind {
-                PkgKind::Base if crate::installed::is_installed(&p.title_id) => "update",
-                PkgKind::Base => "game",
-                PkgKind::Patch => "patch",
-                PkgKind::Dlc => "dlc",
-            };
-            let src = Source { path: p.path, kind: Kind::Pkg, title_id: p.title_id, title_name: p.title_name,
-                version: p.version, drive: p.drive, size: p.size, backport: None, image: None };
-            (src, kind)
+            let (src, kind) = pkg_item(p);
+            (src, kind, None)
+        }
+        Item::Net(p, n) => {
+            let (src, kind) = pkg_item(p);
+            (src, kind, Some(n))
         }
     };
     let Some(state) = STATE.get().cloned() else { return Err((503, "not ready".into())) };
@@ -447,7 +469,7 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
         done_bytes: 0, total_bytes: src.size, phase: "wait", error: None };
     log!("install {}: queued {kind} {}", src.title_id, src.path.display());
     j.results.retain(|(r, _)| *r != id);
-    j.queue.push_back(Entry { job, src });
+    j.queue.push_back(Entry { job, src, net });
     cv.notify_all();
     if !j.worker {
         if let Err(e) = std::thread::Builder::new().name("install".into()).spawn(move || worker(state)) {
@@ -533,14 +555,25 @@ fn stamp(path: &Path) -> std::io::Result<Stamp> {
     Ok(Stamp(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
 }
 
+/// Where the served package is read from.
+enum Origin {
+    Local(Stamp),
+    /// A saved network share and the file's path inside it.
+    Net(Arc<Share>, String),
+}
+
+trait ReadSeek: Read + Seek + Send {}
+impl<T: Read + Seek + Send> ReadSeek for T {}
+
 /// The package served for the running job.
 struct Serving {
     token: String,
     /// The last part of the URL, as sent (percent-encoded).
     url_name: String,
+    /// The file's path for the logs (a network package: its job id).
     path: PathBuf,
     total: u64,
-    stamp: Stamp,
+    origin: Origin,
     stop: AtomicBool,
     live: Mutex<Live>,
 }
@@ -657,7 +690,7 @@ pub fn serve_conn(mut conn: TcpStream, head: &str) {
 }
 
 /// Answers one request; Ok(true) when the connection may carry another.
-fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(File, Instant)>)
+fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(Box<dyn ReadSeek>, Instant)>)
     -> std::io::Result<bool> {
     let Some(h) = parse_head(text) else { return not_found(conn, false) };
     let head_only = h.method == "HEAD";
@@ -702,18 +735,30 @@ fn answer(conn: &mut TcpStream, srv: &Serving, text: &str, file: &mut Option<(Fi
 
 /// Sends bytes `start..end`, marking each chunk covered. The file is opened once per connection
 /// and checked against the job's stamp then and every RECHECK.
-fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>, start: u64, end: u64)
+fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(Box<dyn ReadSeek>, Instant)>, start: u64, end: u64)
     -> std::io::Result<()> {
     let changed = || format!("{} changed while it was being installed", srv.path.display());
     match file {
         Some(_) => {}
         None => {
-            let f = File::open(&srv.path).map_err(|e| srv.fail(format!("open: {e}")))?;
-            let m = f.metadata().map_err(|e| srv.fail(format!("stat: {e}")))?;
-            let same = Stamp(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == srv.stamp;
-            if !same || stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
-                return Err(srv.fail(changed()));
-            }
+            let f: Box<dyn ReadSeek> = match &srv.origin {
+                Origin::Local(st) => {
+                    let f = File::open(&srv.path).map_err(|e| srv.fail(format!("open: {e}")))?;
+                    let m = f.metadata().map_err(|e| srv.fail(format!("stat: {e}")))?;
+                    let same = Stamp(m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == *st;
+                    if !same || stamp(&srv.path).ok().as_ref() != Some(st) {
+                        return Err(srv.fail(changed()));
+                    }
+                    Box::new(f)
+                }
+                Origin::Net(share, path) => {
+                    let f = share.open(path).map_err(|e| srv.fail(format!("open: {e}")))?;
+                    if f.len() != srv.total {
+                        return Err(srv.fail(changed()));
+                    }
+                    Box::new(f)
+                }
+            };
             *file = Some((f, Instant::now()));
         }
     }
@@ -728,8 +773,11 @@ fn body(conn: &mut TcpStream, srv: &Serving, file: &mut Option<(File, Instant)>,
         }
         // Rechecked inside the transfer too: one long range must not stream a replaced file.
         if checked.elapsed() >= RECHECK {
-            if stamp(&srv.path).ok().as_ref() != Some(&srv.stamp) {
-                return Err(srv.fail(changed()));
+            // A network file is checked by its size at open; a drop of the share fails the read.
+            if let Origin::Local(st) = &srv.origin {
+                if stamp(&srv.path).ok().as_ref() != Some(st) {
+                    return Err(srv.fail(changed()));
+                }
             }
             *checked = Instant::now();
         }
@@ -814,11 +862,19 @@ fn run(state: &State, e: &Entry) -> String {
     if CANCEL.load(Ordering::SeqCst) {
         return "cancelled".into();
     }
-    let st = match stamp(path) {
-        Ok(s) => s,
-        Err(err) => return format!("{}: {err}", path.display()),
+    let (origin, total) = match &e.net {
+        None => match stamp(path) {
+            Ok(s) => {
+                let total = s.2;
+                (Origin::Local(s), total)
+            }
+            Err(err) => return format!("{}: {err}", path.display()),
+        },
+        Some(n) => match net_origin(n) {
+            Ok(o) => o,
+            Err(err) => return format!("{}: {err}", path.display()),
+        },
     };
-    let total = st.2;
     let need = total + total / 10;
     match crate::storage::space("/user").map(|s| s.0) {
         Some(free) if free < need => {
@@ -859,7 +915,7 @@ fn run(state: &State, e: &Entry) -> String {
     };
     let url_name = url.rsplit('/').next().unwrap_or_default().to_string();
     let live = Live { coverage: Coverage::default(), last: Instant::now(), failed: None, requests: 0 };
-    let srv = Arc::new(Serving { token, url_name, path: path.clone(), total, stamp: st, stop: AtomicBool::new(false),
+    let srv = Arc::new(Serving { token, url_name, path: path.clone(), total, origin, stop: AtomicBool::new(false),
         live: Mutex::new(live) });
     *SERVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(srv.clone());
     set(|j| (j.phase, j.done_bytes, j.total_bytes) = ("download", 0, total));
@@ -875,7 +931,9 @@ fn run(state: &State, e: &Entry) -> String {
         crate::installed::unmark(tid);
     }
     let s = state.settings.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if s.install_delete_source {
+    if s.install_delete_source && e.net.is_some() {
+        log!("install {tid}: the package on the network share is kept ({})", path.display());
+    } else if s.install_delete_source {
         let roots = crate::storage::owned_roots(&s.scan_paths);
         match crate::web::safe_delete_source(&e.src, &roots).map_err(String::from)
             .and_then(|()| std::fs::remove_file(path).map_err(|e| e.to_string())) {
@@ -884,6 +942,23 @@ fn run(state: &State, e: &Entry) -> String {
         }
     }
     "done".into()
+}
+
+/// The origin and size of a package on a share: a kept connection, or one new retry when it was dropped.
+fn net_origin(n: &NetRef) -> Result<(Origin, u64), String> {
+    let stat = || {
+        let share = crate::shares::connect(&n.share_id)?;
+        let e = share.stat(&n.path)?;
+        if e.is_dir {
+            return Err("not a file".to_string());
+        }
+        Ok((share, e.size))
+    };
+    let (share, size) = stat().or_else(|_| {
+        crate::shares::drop_live(&n.share_id);
+        stat()
+    })?;
+    Ok((Origin::Net(share, n.path.clone()), size))
 }
 
 /// A base game: marker first, then Kraken's own home-screen entry goes, so the install gets a clean
@@ -925,7 +1000,8 @@ fn install(e: &Entry, srv: &Serving, url: &str, fresh: bool) -> Result<(), Strin
     let mut t = Track::default();
     // The shared record an update's task 0 reuses, before the submit (SMP general_snapshot).
     if !fresh {
-        if let Some(n) = content_id_of(&e.src.path).and_then(|c| status(&c, false).ok()) {
+        let cid = e.net.as_ref().map(|n| n.content_id.clone()).or_else(|| content_id_of(&e.src.path));
+        if let Some(n) = cid.and_then(|c| status(&c, false).ok()) {
             if n.error == 0 && terminal(&n.status) {
                 t.before = Some((n.total, n.downloaded));
             }

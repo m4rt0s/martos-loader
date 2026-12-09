@@ -284,7 +284,7 @@ fn sfo_string(data: &[u8], key: &str) -> Option<String> {
 }
 
 /// (kind, content id, title id, name, version) of a classified package.
-type PkgClass = (PkgKind, String, String, String, String);
+pub type PkgClass = (PkgKind, String, String, String, String);
 type ClassMemo = HashMap<PathBuf, (u64, SystemTime, Option<PkgClass>)>;
 static CLASS_MEMO: OnceLock<Mutex<ClassMemo>> = OnceLock::new();
 
@@ -317,27 +317,43 @@ fn memo_is_package(path: &Path) -> bool {
     memo.get(path).is_some_and(|(_, _, c)| c.as_ref().is_some_and(|c| c.0 != PkgKind::Base))
 }
 
+/// Positional reads of a package: a local file or a file on a network share (smb.rs).
+pub trait ReadAt {
+    /// Fills `buf` from `off`; Err (UnexpectedEof) when the file ends first.
+    fn read_full(&self, buf: &mut [u8], off: u64) -> io::Result<()>;
+}
+
+impl ReadAt for fs::File {
+    fn read_full(&self, buf: &mut [u8], off: u64) -> io::Result<()> {
+        std::os::unix::fs::FileExt::read_exact_at(self, buf, off)
+    }
+}
+
 /// A package classified from its outer and CNT headers (SMP parse_package); None without an acceptable CNT header.
 fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
-    use std::os::unix::fs::FileExt;
     let f = fs::File::open(path)?;
     let len = f.metadata()?.len();
+    class_from(&f, len)
+}
+
+/// `read_class` over any reader of `len` bytes.
+pub fn class_from(f: &dyn ReadAt, len: u64) -> io::Result<Option<PkgClass>> {
     let mut head = [0u8; CNT_LEN];
     if len < CNT_LEN as u64 {
         return Ok(None);
     }
-    f.read_exact_at(&mut head, 0)?;
+    f.read_full(&mut head, 0)?;
     let Some((base, delta)) = cnt_offset(&head) else { return Ok(None) };
     if base > len - CNT_LEN as u64 {
         return Ok(None);
     }
     if base != 0 {
-        f.read_exact_at(&mut head, base)?;
+        f.read_full(&mut head, base)?;
     }
     if &head[..4] != b"\x7FCNT" {
         return Ok(None);
     }
-    let (category, param) = pkg_param_entries(&f, len, base, &head);
+    let (category, param) = pkg_param_entries(f, len, base, &head);
     let Some((kind, content_id)) = classify(&head, delta, &category) else { return Ok(None) };
     let title_id = title_of(&content_id).unwrap_or_default();
     // ponytail: an unreadable param shows the title id and no version.
@@ -347,15 +363,14 @@ fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
 
 /// (param.sfo CATEGORY or "", (name, version)) from the CNT entry table at `base` (SMP read_pkg_sfo):
 /// param.json first, else param.sfo TITLE and APP_VER.
-fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, Option<(String, String)>) {
-    use std::os::unix::fs::FileExt;
+fn pkg_param_entries(f: &dyn ReadAt, len: u64, base: u64, cnt: &[u8]) -> (String, Option<(String, String)>) {
     let (Some(count), Some(table)) = (be32(cnt, 0x10), be32(cnt, 0x18)) else { return (String::new(), None) };
     let room = len - base;
     if count == 0 || count > 1024 || table as u64 > room || count as u64 > (room - table as u64) / 0x20 {
         return (String::new(), None);
     }
     let mut entries = vec![0u8; count as usize * 0x20];
-    if f.read_exact_at(&mut entries, base + table as u64).is_err() {
+    if f.read_full(&mut entries, base + table as u64).is_err() {
         return (String::new(), None);
     }
     let (mut category, mut sfo, mut json) = (String::new(), None, None);
@@ -366,7 +381,7 @@ fn pkg_param_entries(f: &fs::File, len: u64, base: u64, cnt: &[u8]) -> (String, 
             continue;
         }
         let mut data = vec![0u8; length as usize];
-        if f.read_exact_at(&mut data, base + offset as u64).is_err() {
+        if f.read_full(&mut data, base + offset as u64).is_err() {
             continue;
         }
         if id == 0x1000 {

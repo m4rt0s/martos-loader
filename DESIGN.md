@@ -770,7 +770,15 @@ The Install screen's Network tab saves SMB connections and browses their folders
 `host`, `share` and `dir` are checked (no control characters, no slashes in host/share, no `..`). One connected
 `smb::Share` per connection is kept; a failed browse drops it and retries once on a new session. Browsing lists a
 folder's subfolders and `.pkg` files (folders first, 5000 entries at most) and blocks its request thread up to the
-SMB timeout (30 s). Installing from a share is not wired yet.
+SMB timeout (30 s).
+Installing from a share (`POST /api/install/net`, `shares::net_package`): the package's headers are read over SMB
+(`scan::class_from` over the `scan::ReadAt` trait, which `fs::File` and `smb::SmbFile` implement), then `Item::Net(Package,
+NetRef)` is queued with job id `smb://<share id>/<path inside the share>` (`Package.path` is only that id; `Entry.net` holds
+the share, path and content id). `run` takes the size from `net_origin` (a kept connection, one retry on a new one) and
+serves through `Origin::Net`: the loopback Range server opens an `SmbFile` per connection and checks only its size (no
+mtime stamp over SMB); a read error fails the job. The content id of the header stands in for `content_id_of` in the
+update record check. A package on a share is never deleted after install (`install_delete_source` logs and keeps it).
+Everything else (queue, status polls, cancel, space check, markers) is the local path's.
 
 ## Crash report (`src/crash.rs`)
 When an app crashes, the console writes `/user/devlog/system/sce_coredumps.0/<TID>_<n>/` (also seen as
@@ -1018,6 +1026,7 @@ pub fn active() -> bool;                                            // an instal
 pub fn appinst_busy() -> bool;                                      // a long sceAppInstUtil call (AppInst holder or submit) runs or waits
 pub fn serve_conn(conn: std::net::TcpStream, head: &str);           // a loopback GET|HEAD /pkg/... from web.rs
 // shares.rs: list_json, upsert(&Value), delete(id), connect(id) -> Arc<smb::Share>, drop_live(id), browse(id, rel)
+// shares.rs also: net_package(id, rel) -> (scan::Package, install::NetRef); install.rs: Item::Net(Package, NetRef)
 // ps5/smb.c: km_smb_connect/disconnect/error/stat/opendir/readdir/closedir/open/pread/close (libsmb2, src/smb.rs)
 // ps5/installer.c: km_appinst_begin/end, km_pkg_install, km_pkg_status, km_addcont_installed, km_pkg_cancel
 
@@ -1297,7 +1306,9 @@ answers, and two copies would scan at once. The install fails and its marker mea
 - `GET /api/shares` -> `[{id, name, host, share, user, domain, dir, has_pass}]`; `POST /api/shares`, body `{id?, name, host,
   share, user, pass?, domain, dir}` -> the saved row (400 with the reason); `POST /api/shares/delete`, body `{id}` -> 204
   (404 unknown); `POST /api/shares/browse`, body `{id, path}` -> `{path, entries: [{name, is_dir, size}]}` (502 with the
-  SMB error). `path` is relative to the share's `dir`.
+  SMB error). `path` is relative to the share's `dir`; a `.pkg` entry carries `job`, its install job id.
+- `POST /api/install/net`, body `{id, path}` (a share id; the `.pkg`'s path relative to the share's `dir`) -> 204 once
+  queued; 400 (not a package / unreadable), 409 (already queued) and the other `enqueue` refusals as `POST /api/install`.
 - `POST /api/install/cancel` -> 204; 404 when nothing runs (also once the job returned: its result is recorded and
   `current` cleared at once).
 - `POST /api/install/delete-source`, body = a `kept` row's path -> 204 after: `State::work` free (else 409), not
