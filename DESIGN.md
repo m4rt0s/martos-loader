@@ -793,7 +793,13 @@ scan shares the share's one SMB session with browsing and installs, so it slows 
 Covers: for each title id of a folder without one, the scan reads `sce_sys/icon0.png` (CNT entry 0x1200,
 `scan::pkg_icon`, a PNG of at most 4 MiB) from the title's base package, else its patch, and writes it to
 `/data/krakenmount/netlib/<share id>/<TID>.png`; a package with no icon leaves an empty file (not read again), a read
-error leaves nothing (tried again by the next scan). A game's `cover` is true when a non-empty file exists.
+error leaves nothing (tried again by the next scan).
+UI: "Explore" on a saved share opens its library: a grid of cover cards (same tile as the Library: corner badge NEW /
+UPDATE / INSTALLED from the console's installed games, cover, name, title id, version), a search box, an "only what is
+missing" filter, Scan and Folders (the raw browser). A scan starts by itself the first time. A card opens a sheet with
+the game's packages grouped Base / Updates / DLC, an Install button each and "Install all" (base first, then updates,
+then DLC; installed or queued ones skipped). The install queue admits a patch while a base of the same title is queued
+ahead of it (`install::admit`), since jobs run one at a time, in order. A game's `cover` is true when a non-empty file exists.
 
 ## Crash report (`src/crash.rs`)
 When an app crashes, the console writes `/user/devlog/system/sce_coredumps.0/<TID>_<n>/` (also seen as
