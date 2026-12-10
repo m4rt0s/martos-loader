@@ -1501,7 +1501,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4.5a2 2 0 0 1 4 0V6h4v4h-1.5a2 2 0 0 0 0 4H18v4h-4v-1.5a2 2 0 0 0-4 0V18H6v-4h1.5a2 2 0 0 0 0-4H6V6h4z"/></svg>
       <span class="rail-label" data-i18n="backportsTab">Backports</span>
     </button>
-    <button class="seg-opt rail-item" role="tab" id="tab-drives" aria-selected="false" aria-controls="drives" data-view="drives" type="button">
+    <button class="seg-opt rail-item" role="tab" id="tab-drives" hidden aria-selected="false" aria-controls="drives" data-view="drives" type="button">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
       <span class="rail-label" data-i18n="storage">Storage</span>
     </button>
@@ -1726,7 +1726,8 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 
 <section id="drives" role="tabpanel" aria-labelledby="tab-drives" hidden>
   <div class="settings">
-    <div class="settings-top"><h2 data-i18n="storage">Storage</h2></div>
+    <div class="settings-top"><h2 data-i18n="storage">Storage</h2>
+      <button class="small primary" id="drback" type="button">← Settings</button></div>
     <div id="drivelist"></div>
     <p class="settings-info" id="scache"></p>
   </div>
@@ -1895,6 +1896,9 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <div class="row"><span><span class="lbl" data-i18n="backportsTab">Backports</span>
       <span class="hint" data-i18n="bpRowHint">Per-game file replacements from a backports folder.</span></span>
       <button class="small primary" id="bpopen" type="button" data-i18n="bpOpen">Open</button></div>
+    <div class="row"><span><span class="lbl" data-i18n="storage">Storage</span>
+      <span class="hint" data-i18n="drRowHint">Drives, free space and unmounting a USB drive.</span></span>
+      <button class="small primary" id="dropen" type="button" data-i18n="bpOpen">Open</button></div>
     <div class="row"><span><span class="lbl" data-i18n="hiddenTab">Hidden</span>
       <span class="hint" data-i18n="hdRowHint">Games hidden from the home screen and the library.</span></span>
       <button class="small primary" id="hdopen" type="button" data-i18n="bpOpen">Open</button></div>
@@ -2216,7 +2220,7 @@ var MSG = {
     gWeb: "Web UI access", webUiHint: "Who can open this page (port 8097). Applies at the next start of Martos Loader. Console only locks out every other device, this browser too if it is not on the console: undo it in the console's own browser.", webAll: "All devices", webLoop: "Console only (127.0.0.1)",
     gNotify: 'Notifications & log', gMaint: 'Maintenance', expandMenu: 'Expand menu', collapseMenu: 'Collapse menu',
     hideTitle: 'Hide {name}?', hideText: 'It leaves the home screen and the library. Its files stay at {path}; Unhide it from the Hidden screen.',
-    backportsTab: 'Backports', bpRowHint: 'Per-game file replacements from a backports folder.', bpOpen: 'Open', hdRowHint: 'Games hidden from the home screen and the library.', bpDeleteAll: 'Delete all', bpNone: 'No backports found.',
+    backportsTab: 'Backports', bpRowHint: 'Per-game file replacements from a backports folder.', bpOpen: 'Open', hdRowHint: 'Games hidden from the home screen and the library.', drRowHint: 'Drives, free space and unmounting a USB drive.', bpDeleteAll: 'Delete all', bpNone: 'No backports found.',
     kindImages: 'Images',
     bpHint: 'A folder named after a game\'s ID (e.g. PPSA08330) inside a {dir} folder of a scan root replaces that game\'s files at launch.',
     bpOff: 'Backports are off in Settings: none of these are applied.',
@@ -3174,7 +3178,7 @@ var MSG = {
     gWeb: "Acceso a la interfaz web", webUiHint: "Quién puede abrir esta página (puerto 8097). Se aplica en el próximo inicio de Martos Loader. «Solo la consola» deja fuera a los demás dispositivos, también a este navegador si no está en la consola: se deshace en el navegador de la propia consola.", webAll: "Todos los dispositivos", webLoop: "Solo la consola (127.0.0.1)",
     gNotify: 'Notificaciones y registro', gMaint: 'Mantenimiento', expandMenu: 'Expandir menú', collapseMenu: 'Contraer menú',
     hideTitle: '¿Ocultar {name}?', hideText: 'Sale de la pantalla de inicio y de la biblioteca. Sus archivos siguen en {path}; puedes mostrarlo de nuevo en la pantalla Ocultos.',
-    backportsTab: 'Backports', bpRowHint: 'Sustituciones de ficheros por juego desde una carpeta backports.', bpOpen: 'Abrir', hdRowHint: 'Juegos ocultos de la pantalla de inicio y de la biblioteca.', bpDeleteAll: 'Eliminar todos', bpNone: 'No se encontraron backports.',
+    backportsTab: 'Backports', bpRowHint: 'Sustituciones de ficheros por juego desde una carpeta backports.', bpOpen: 'Abrir', hdRowHint: 'Juegos ocultos de la pantalla de inicio y de la biblioteca.', drRowHint: 'Unidades, espacio libre y desmontar una unidad USB.', bpDeleteAll: 'Eliminar todos', bpNone: 'No se encontraron backports.',
     kindImages: 'Imágenes',
     bpHint: 'Una carpeta con el ID de un juego (p. ej. PPSA08330) dentro de la carpeta {dir} de una ruta de escaneo sustituye archivos de ese juego al arrancarlo.',
     bpOff: 'Los backports están desactivados en Ajustes: no se aplica ninguno.',
@@ -4910,7 +4914,7 @@ if (navStart.q) query = navStart.q.trim();
 function saveNav() {
   if (!navReady) return;
   var tab = document.querySelector('.nav .seg-opt[aria-selected="true"]'), p = [];
-  var view = !$('rules').hidden ? 'rules' : !$('backports').hidden ? 'backports' : !$('hiddengames').hidden ? 'hiddengames' : tab ? tab.getAttribute('data-view') : 'library';
+  var view = !$('rules').hidden ? 'rules' : !$('backports').hidden ? 'backports' : !$('hiddengames').hidden ? 'hiddengames' : !$('drives').hidden ? 'drives' : tab ? tab.getAttribute('data-view') : 'library';
   if (filter !== 'all') p.push('kind=' + encodeURIComponent(filter));
   if (driveFilter) p.push('drive=' + encodeURIComponent(driveFilter));
   if (query) p.push('q=' + encodeURIComponent(query));
@@ -5474,6 +5478,8 @@ function rulesBack() {
 $('srback').onclick = function () { setView('settings'); $('scanrulesedit').focus(); };
 $('bpopen').onclick = function () { setView('backports'); };
 $('hdopen').onclick = function () { setView('hiddengames'); };
+$('dropen').onclick = function () { setView('drives'); };
+$('drback').onclick = function () { setView('settings'); $('dropen').focus(); };
 $('hdback').onclick = function () { setView('settings'); $('hdopen').focus(); };
 $('bpback').onclick = function () { setView('settings'); $('bpopen').focus(); };
 $('srdrives').onclick = browseDrives;
@@ -7779,7 +7785,7 @@ $('faddbtn').onclick = function () {
   fanSaveGames(list);
 };
 // Screens opened from Settings: the Settings rail item stays selected while one is open.
-function isSub(v) { return v === 'rules' || v === 'backports' || v === 'hiddengames'; }
+function isSub(v) { return v === 'rules' || v === 'backports' || v === 'hiddengames' || v === 'drives'; }
 function setView(v) {
   var opening = (v === 'settings' || v === 'fan') && $(v).hidden;
   var tabs = document.querySelectorAll('.nav .seg-opt');
@@ -7797,7 +7803,7 @@ function setView(v) {
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
   if (v === 'install') { loadInstall(); if (itab === 'net') { loadShares(); if (nl) nlRefresh(); } }
   var back = (isRtl() ? '\u2192 ' : '\u2190 ') + t('settings');
-  setText($('bpback'), back); setText($('hdback'), back);
+  setText($('bpback'), back); setText($('hdback'), back); setText($('drback'), back);
   renderInstallTab();
   renderDock();
   saveNav();
@@ -8004,6 +8010,9 @@ document.addEventListener('keydown', function (e) {
   if (k === '/' && !typing && !$('library').hidden) { e.preventDefault(); $('q').focus(); return; }
   if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('backports').hidden) {
     e.preventDefault(); setView('settings'); $('bpopen').focus(); return;
+  }
+  if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('drives').hidden) {
+    e.preventDefault(); setView('settings'); $('dropen').focus(); return;
   }
   if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('hiddengames').hidden) {
     e.preventDefault(); setView('settings'); $('hdopen').focus(); return;
