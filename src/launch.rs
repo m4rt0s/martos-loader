@@ -1,4 +1,4 @@
-//! Launch watcher: a unionfs of /data/krakenmount/caches/<TID>/fakelib (with ng's libSceAmpr.sprx)
+//! Launch watcher: a unionfs of /data/martosloader/caches/<TID>/fakelib (with ng's libSceAmpr.sprx)
 //! over the sandbox's /mnt/sandbox/<TID>_<n>/<x>/common/lib, so the game loads ng. Port of SMP
 //! sm_fakelib.c and sm_game_lifecycle.c (SceSysCore kqueue), without the ShellCore hooks. Order:
 //! /mnt/sandbox vnode event (before spawn), NOTE_EXEC fallback, unmount on NOTE_EXIT or when the

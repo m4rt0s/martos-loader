@@ -1150,7 +1150,7 @@ fn report_text(g: &Game, s: &Settings, ampr: &serde_json::Value, crash: Option<&
         out += &format!("Image: {}\n", image.display());
     }
     let lines: Vec<&str> = log.lines().filter(|l| l.contains(src.title_id.as_str())).collect();
-    out += &format!("\nkraken.log, last {} lines with {}:\n", REPORT_LOG_LINES, src.title_id);
+    out += &format!("\nmartosloader.log, last {} lines with {}:\n", REPORT_LOG_LINES, src.title_id);
     for l in &lines[lines.len().saturating_sub(REPORT_LOG_LINES)..] {
         out += l;
         out.push('\n');

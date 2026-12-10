@@ -1,12 +1,12 @@
 //! The library of a network share (DESIGN.md "Network shares"): every folder of the share's folder is
 //! scanned for `.pkg` files, their headers are classified over SMB and the result is cached per share in
-//! /data/krakenmount/netlib/<share id>.json, so the next scan only reads the folders that changed.
+//! /data/martosloader/netlib/<share id>.json, so the next scan only reads the folders that changed.
 use crate::scan::{self, PkgKind};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
-const DIR: &str = "/data/krakenmount/netlib";
+const DIR: &str = "/data/martosloader/netlib";
 /// The cache is written again after this many folders (a scan cut short keeps what it did).
 const SAVE_EVERY: usize = 10;
 

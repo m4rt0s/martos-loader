@@ -1,12 +1,12 @@
-//! Per-game cache /data/krakenmount/caches/<TID> (DESIGN.md "Cache"). Folder: fakelib/ only.
+//! Per-game cache /data/martosloader/caches/<TID> (DESIGN.md "Cache"). Folder: fakelib/ only.
 //! Installed (the console's own install): fakelib/ only (backport libs, emulators, ampr files); never registered or mounted by us.
 //! FPKG: the cache is /app0: sce_sys, eboot.bin, every PRX and ELF, fakelib/, kraken/ (launch.rs mounts the pkg's folder there),
 //! the two AMPR indexes; `.done` (JSON stamp, mtime = build start) last.
-//! fakelib/ = the game's or backport's libs, then /data/krakenmount/ampr/* on top (inject_ampr; always for a pkg); between them
+//! fakelib/ = the game's or backport's libs, then /data/martosloader/ampr/* on top (inject_ampr; always for a pkg); between them
 //! the bundled DLC/PlayGo emulators when needed and not shipped (add_emulators). overlay_off: fakelib/ stays empty.
 //! A change of the ampr files, inject_ampr, overlay_off or emulator inputs only recomposes fakelib/ (refresh_fakelib).
 //! /app0 is writable: game-written files survive rebuilds (`.built` lists what a build made); purge() deletes them too.
-//! /data/krakenmount/ampr is never copied here: launch.rs mounts it as its own layer.
+//! /data/martosloader/ampr is never copied here: launch.rs mounts it as its own layer.
 use crate::ampr_index::{self, Chunk, IndexFile, Kraken};
 use crate::config::Settings;
 use crate::scan::{Kind, Packing, Source};
@@ -18,8 +18,8 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-pub const CACHES: &str = "/data/krakenmount/caches";
-pub const AMPR_DIR: &str = "/data/krakenmount/ampr";
+pub const CACHES: &str = "/data/martosloader/caches";
+pub const AMPR_DIR: &str = "/data/martosloader/ampr";
 pub const DONE: &str = ".done";
 /// The game lib dirs, SMP priority first. fakelib2/ is never a game file.
 const LIB_DIRS: [&str; 2] = ["fakelib2/", "fakelib/"];
@@ -836,7 +836,7 @@ fn same_files(src: &Source, s: &Settings, old: &serde_json::Value, done_mtime: S
     older && old[PKG_ID].as_str().is_some_and(|id| pkg_id(&src.path).ok().as_deref() == Some(id))
 }
 
-/// The ampr files fakelib/ should carry: {name: [size, mtime]} of /data/krakenmount/ampr's
+/// The ampr files fakelib/ should carry: {name: [size, mtime]} of /data/martosloader/ampr's
 /// regular files (libkernel.sprx never copied), or null when `injects_ampr` is false.
 fn ampr_state(src: &Source, s: &Settings) -> serde_json::Value {
     if drops_game_ng(src, s) {

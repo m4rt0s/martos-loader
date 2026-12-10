@@ -6,7 +6,7 @@ use std::path::Path;
 
 pub const DIR: &str = "/user/devlog/system/sce_coredumps.0";
 /// Not in the game's cache: for a pkg the cache is /app0, so the game would see it.
-pub const FILE: &str = "/data/krakenmount/crashes.json";
+pub const FILE: &str = "/data/martosloader/crashes.json";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Crash {

@@ -1,12 +1,12 @@
 //! Network shares of the Install tab (DESIGN.md "Network shares"): the saved SMB connections
-//! (/data/krakenmount/shares.json, mode 0600, passwords never sent to the web UI) and browsing of a
+//! (/data/martosloader/shares.json, mode 0600, passwords never sent to the web UI) and browsing of a
 //! share's folders and .pkg files through src/smb.rs.
 use crate::smb::{Login, Share};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-pub const FILE: &str = "/data/krakenmount/shares.json";
+pub const FILE: &str = "/data/martosloader/shares.json";
 /// Entries of one folder the browser lists at most.
 const BROWSE_MAX: usize = 5000;
 

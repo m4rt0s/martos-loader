@@ -5,12 +5,12 @@ keeps a per-game cache on the internal SSD, registers each game on the home scre
 launch, overlays the game's fakelib and the shared ampr-emu-ng dir on the sandbox's system libs.
 The ampr-emu-ng runtime is NOT built here: its released `libSceAmpr.sprx` is bundled from
 `vendor/ampr-emu-ng/` (`VERSION`, `SHA256SUMS` from the GitHub release, checked by `ps5/build.sh`)
-and installed into `/data/krakenmount/ampr/` at start.
+and installed into `/data/martosloader/ampr/` at start.
 Two third-party emulators are bundled the same way (released files, `VERSION` and `SHA256SUMS` from
 their GitHub releases, checked by `ps5/build.sh`; GPL-3.0, `THIRD_PARTY_NOTICES`): drakmor's dlc_emu
 (`vendor/dlc_emu/`: `libSceAppContent.sprx`, `libSceNpEntitlementAccess.sprx`, `libSceGameUpdate.sprx`)
 and pgo_stub (`vendor/pgo_stub/`: `libScePlayGo.sprx`). They are embedded in the payload and written
-only into a cache's `fakelib/`, never into `/data/krakenmount/ampr/`.
+only into a cache's `fakelib/`, never into `/data/martosloader/ampr/`.
 `crates/kraken-mount-pkg` reads debug FPKGs (the reader plus its Kraken block decoder, module `decoder`).
 
 ## Supported sources (nothing else)
@@ -54,7 +54,7 @@ only into a cache's `fakelib/`, never into `/data/krakenmount/ampr/`.
 - nmount options (SMP's, without `force`; `sys::nmount_opt` passes SMP's `errmsg` buffer for every nmount, its text added to the error): ufs `budgetid=game,async,noatime,automounted`;
   exfatfs `budgetid=game,large=yes,timezone=static,async,noatime,ignoreacl,automounted`; pfs (both PFS
   formats) `sigverify=0,mkeymode=AC,budgetid=game,playgo=0,disc=0,ekpfs=<64 zeros>,async,noatime,automounted`.
-  Mount point `/mnt/krakenmount/[pfsc_]<stem>_<fnv1a32(image path)>` (stem: 27 ASCII alnum/`-`/`_` at
+  Mount point `/mnt/martosloader/[pfsc_]<stem>_<fnv1a32(image path)>` (stem: 27 ASCII alnum/`-`/`_` at
   most; `pfsc_` for a `.ffpfsc`), verified by statfs (mounted from `/dev/lvdN`). Cluster check (SMP `validate_mounted_image`): a mounted
   filesystem block (`f_bsize`, else `f_iosize`) below the LVD sector is refused (unmounted, an error naming
   the `image_sector` entry that fits). Any failure detaches the unit (see Release for the detach rules; a unit
@@ -78,7 +78,7 @@ only into a cache's `fakelib/`, never into `/data/krakenmount/ampr/`.
   (that one, an attach or nmount error, a `.ffpfsc` whose inner image does not mount) releases what it
   attached and is remembered per (path, size, mtime): the same file is not attached again for 10 minutes
   (the same scan error is reported meanwhile); a changed file is tried at once.
-- `/data/krakenmount/images/<mount name>` = `<unit>\n<image path>`: a later copy of the payload reuses a
+- `/data/martosloader/images/<mount name>` = `<unit>\n<image path>`: a later copy of the payload reuses a
   live mount of the same image; a dead one (drive unplugged, back after rest mode: statfs fails or its root
   is unreadable) or someone else's at that path is released and mounted again in the same pass. A dead
   mount and a failed mount's leftovers are released with the real mount table (`image::release_tree`: the
@@ -125,15 +125,15 @@ only into a cache's `fakelib/`, never into `/data/krakenmount/ampr/`.
 ## Paths
 | Path | What |
 |---|---|
-| `/data/krakenmount/config.toml` | settings (created with defaults on first start; read every scan pass, a failed read keeps the last settings) |
-| `/data/krakenmount/caches/<TID>/` | per-game cache |
-| `/data/krakenmount/ampr.bundled` | `<version> <len> <crc32>` of the `libSceAmpr.sprx` we last wrote, bundled or downloaded (v0.4.0 builds wrote `<len> <crc32>`: ours, version unknown; outside `ampr/`, whose files all go into fakelib) |
-| `/data/krakenmount/ampr/` | ampr-emu-ng files (`libSceAmpr.sprx`, ...), copied on top of every game's `fakelib/` in its cache (folder: `inject_ampr`; installed: `ampr_installed`, per title `Settings::ng_installed`) (chmod 0777 at start; a `libkernel.sprx` there is never copied and logs a warning) |
-| `/data/krakenmount/kraken.log` | log (setting `log`); each line starts with the UTC time and the milliseconds since boot (`2026-11-19 20:51:03Z [10643021] `); starts over past 1 MiB, no kept copy |
-| `/data/krakenmount/kraken-mount.elf` | self copy the tile starts (Dump Forge style, below) |
-| `/data/krakenmount/bundle/` | the pushed ELF's assets, written by stage 2 and read by stage 1 (`main::bundled`): `libSceAmpr.sprx`, `ampr-emu-ng.VERSION`, the 3 dlc_emu files, `dlc_emu.VERSION`, `libScePlayGo.sprx`, `pgo_stub.VERSION`, `icon0.png`; protected in the Files tab like the self copy |
-| `/data/krakenmount/fan_stock` | the console's own fan target (text, one number), read before the first fan write of a run when it is not a value we wrote; 91 when missing |
-| `/data/krakenmount/installing/<TID>` | empty marker of a base install handed to the console installer and not reported done yet (Installed games) |
+| `/data/martosloader/config.toml` | settings (created with defaults on first start; read every scan pass, a failed read keeps the last settings) |
+| `/data/martosloader/caches/<TID>/` | per-game cache |
+| `/data/martosloader/ampr.bundled` | `<version> <len> <crc32>` of the `libSceAmpr.sprx` we last wrote, bundled or downloaded (v0.4.0 builds wrote `<len> <crc32>`: ours, version unknown; outside `ampr/`, whose files all go into fakelib) |
+| `/data/martosloader/ampr/` | ampr-emu-ng files (`libSceAmpr.sprx`, ...), copied on top of every game's `fakelib/` in its cache (folder: `inject_ampr`; installed: `ampr_installed`, per title `Settings::ng_installed`) (chmod 0777 at start; a `libkernel.sprx` there is never copied and logs a warning) |
+| `/data/martosloader/martosloader.log` | log (setting `log`); each line starts with the UTC time and the milliseconds since boot (`2026-11-19 20:51:03Z [10643021] `); starts over past 1 MiB, no kept copy |
+| `/data/martosloader/martosloader.elf` | self copy the tile starts (Dump Forge style, below) |
+| `/data/martosloader/bundle/` | the pushed ELF's assets, written by stage 2 and read by stage 1 (`main::bundled`): `libSceAmpr.sprx`, `ampr-emu-ng.VERSION`, the 3 dlc_emu files, `dlc_emu.VERSION`, `libScePlayGo.sprx`, `pgo_stub.VERSION`, `icon0.png`; protected in the Files tab like the self copy |
+| `/data/martosloader/fan_stock` | the console's own fan target (text, one number), read before the first fan write of a run when it is not a value we wrote; 91 when missing |
+| `/data/martosloader/installing/<TID>` | empty marker of a base install handed to the console installer and not reported done yet (Installed games) |
 
 ## Drives and scan roots (`src/storage.rs`)
 Drives: `/data` (label "Internal") always, plus each of `/mnt/usb0..7` ("USB n+1") and
@@ -144,7 +144,7 @@ usb roots, ext roots). `scanpath=` lines in config replace them.
 A dir named `backports` in a scan root is never a game.
 Depth (`scan::candidates`, `scan_depth`, default 2; SMP: 1 = a root's entries, 2 = also each subfolder's): a subfolder is
 read down to `scan_depth` levels unless it is a game folder, `backports` (any case), a dot entry, a scan root, or under
-`/data/krakenmount` or `/mnt/krakenmount` (caches, image mounts). A drive root (`/mnt/<x>`) goes one level less (min 1).
+`/data/martosloader` or `/mnt/martosloader` (caches, image mounts). A drive root (`/mnt/<x>`) goes one level less (min 1).
 Every root's own entries come first, in root order, then all nested ones; a nested source never
 beats a title already held (`claim`), so an old copy in a subfolder cannot take over. A path already listed in this
 pass is not listed again.
@@ -180,15 +180,15 @@ source and fsid seen at request time; the payload never unmounts the drive itsel
 while a scan/build or a game runs, a Files job runs, or a running/queued install's source is on the drive;
 while it runs, `install::enqueue` refuses packages from that drive (409, `install::hold_drive`).
 
-## Settings (`src/config.rs`, file `/data/krakenmount/config.toml`)
+## Settings (`src/config.rs`, file `/data/martosloader/config.toml`)
 A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arrays of strings; `#` comments.
 | Key | Default | Meaning |
 |---|---|---|
 | `scanpath` | (defaults above) | array of paths; replaces the default scan roots. A root on a USB or extended slot with no drive in it is skipped by the scan (`storage::root_present`) |
 | `exclude` | [] | array of absolute paths (trailing `/` trimmed, duplicates dropped); a source at an entry or under it (whole path components, `scan::excluded`) is skipped by the scan before duplicate detection, never listed or descended into (an excluded root is not opened) unless an `include` entry lies under it (see `include`): not in games, duplicates, errors or unstable, never built or registered. An excluded title that is still registered stays registered (as SMP removing a manual source). Edited by `/api/v1/manual/{add,remove}` and `/api/v1/games/uninstall` |
 | `include` | [] | array of absolute paths, same format as `exclude`; takes a path back from an `exclude` entry above it: the most specific entry of the two lists covering a path decides (most path components), `exclude` on a tie (so Hide of an included path still hides it). An entry not under any `exclude` entry changes nothing |
-| `inject_ampr` | true | copy `/data/krakenmount/ampr/*` on top of a folder game's fakelib; pkg games always get it (pkg mode exists only in ampr-emu-ng) (a change only refreshes `fakelib/`) |
-| `ampr_installed` | false | installed games run through ampr-emu-ng (per title: `Settings::ng_installed`, the title's `ampr_installed_on`/`ampr_installed_off` entry, else this). An internal debug FPKG install (`/user/app/<TID>/app.pkg` whose first 8 bytes read as a debug header, `installed::debug_of`; a pass that cannot read them keeps the kind of the cache's stamp, so one bad read never flips the title and rebuilds it; `install::enqueue` refuses its `app.pkg` (409, already installed)) is then, if in `ng_pkg_on`, a pkg source (else installed with ng in plain mode) (`scan::installed_pkg`, see Installed games): ng's pkg mode from its `app.pkg`, our cache mounted at `/system_ex/app/<TID>`, the console's registration kept; a switch rebuilds its cache (stamp `kind` changes). A retail or extended-storage install stays native and gets `/data/krakenmount/ampr/*` on top of its fakelib; off: none copied and the system's `libSceAmpr.sprx` runs: the backport's is dropped from the cache `fakelib/` (ampr state `"drop"`, SMP removes it from an installed PPR package's backport fakelib), and the install's own copy in `/app0` is hidden at launch by an NSFS redirect (see Launch). `inject_ampr` stays folder-only, a Kraken-mounted pkg always gets ng (a change only refreshes `fakelib/`). An internal debug FPKG install whose `app.pkg` carries its own ampr emulator (`libSceAmpr.sprx`, any case, in its `fakelib/` or `fakelib2/`: `cache::pkg_own_ampr`, memoized by size and mtime in `scan::own_ampr`; an unreadable one keeps the cache stamp's kind, as `debug_of`) runs ng whatever this says (pkg mode only in `ng_pkg_on`): on the console's AMPR it hangs the console (The Quarry, even with every fakelib file redirected to the system's) |
+| `inject_ampr` | true | copy `/data/martosloader/ampr/*` on top of a folder game's fakelib; pkg games always get it (pkg mode exists only in ampr-emu-ng) (a change only refreshes `fakelib/`) |
+| `ampr_installed` | false | installed games run through ampr-emu-ng (per title: `Settings::ng_installed`, the title's `ampr_installed_on`/`ampr_installed_off` entry, else this). An internal debug FPKG install (`/user/app/<TID>/app.pkg` whose first 8 bytes read as a debug header, `installed::debug_of`; a pass that cannot read them keeps the kind of the cache's stamp, so one bad read never flips the title and rebuilds it; `install::enqueue` refuses its `app.pkg` (409, already installed)) is then, if in `ng_pkg_on`, a pkg source (else installed with ng in plain mode) (`scan::installed_pkg`, see Installed games): ng's pkg mode from its `app.pkg`, our cache mounted at `/system_ex/app/<TID>`, the console's registration kept; a switch rebuilds its cache (stamp `kind` changes). A retail or extended-storage install stays native and gets `/data/martosloader/ampr/*` on top of its fakelib; off: none copied and the system's `libSceAmpr.sprx` runs: the backport's is dropped from the cache `fakelib/` (ampr state `"drop"`, SMP removes it from an installed PPR package's backport fakelib), and the install's own copy in `/app0` is hidden at launch by an NSFS redirect (see Launch). `inject_ampr` stays folder-only, a Kraken-mounted pkg always gets ng (a change only refreshes `fakelib/`). An internal debug FPKG install whose `app.pkg` carries its own ampr emulator (`libSceAmpr.sprx`, any case, in its `fakelib/` or `fakelib2/`: `cache::pkg_own_ampr`, memoized by size and mtime in `scan::own_ampr`; an unreadable one keeps the cache stamp's kind, as `debug_of`) runs ng whatever this says (pkg mode only in `ng_pkg_on`): on the console's AMPR it hangs the console (The Quarry, even with every fakelib file redirected to the system's) |
 | `ampr_installed_on`, `ampr_installed_off` | [] | arrays of title ids that override `ampr_installed` for one installed game (on wins when listed in both). Per game from `POST /api/ng/<TID>`: the global value clears the title's entry |
 | `install_delete_source` | false | delete the source `.pkg` once the console reports its install done (the checks of `/api/delete`'s source delete: inside a scan root, no symlink, a `.pkg`); the Install screen's checkbox and a Settings switch |
 | `add_emulators` | true | add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators to a game's fakelib when it needs them and ships none (a change only refreshes `fakelib/`) |
@@ -207,8 +207,8 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `auto_remove_missing` | true | remove a title from the home screen when its source stays missing for `auto_remove_delay_seconds` (the cache stays; see Flow) |
 | `auto_remove_delay_seconds` | 300 | how long a source must stay missing before `auto_remove_missing` removes its title (1..86400) |
 | `notify` | true | system toasts |
-| `log` | true | write `/data/krakenmount/kraken.log` (stdout always gets the lines) |
-| `debug` | false | klog capture to `/data/krakenmount/klog.txt` and the `/file/data/...` route |
+| `log` | true | write `/data/martosloader/martosloader.log` (stdout always gets the lines) |
+| `debug` | false | klog capture to `/data/martosloader/klog.txt` and the `/file/data/...` route |
 | `web_ui` | "all" | who reaches the web UI on port 8097: `all` (every host), `loopback` (127.0.0.1 only: the console's browser and the tile). Read at start; see Web API |
 | `ui_theme` | "dark" | web UI theme: `dark` or `light` |
 | `ui_scheme` | "abyss" | web UI color scheme: `abyss`, `ember`, `moss`, `cobalt`, `dusk`, `rose`, `sand`, `volt` or `mono` (the last six ported from ps5-dump-forge); Settings shows each as a dot of its accent |
@@ -231,7 +231,7 @@ from `GET /api/settings` at boot (they are not injected into `GET /`, since the 
 until the manifest changes). Toasts follow the console language, not `ui_lang`.
 
 ## Cache (`src/cache.rs`)
-`/data/krakenmount/caches/<TID>/`, stamp file `.done` written last.
+`/data/martosloader/caches/<TID>/`, stamp file `.done` written last.
 - Folder: `fakelib/` only. `/app0` is the game folder itself.
 - Installed: `fakelib/` only, composed as for a folder (backport `fakelib2/`/`fakelib/`; else, for an internal debug
   FPKG install (`cache::pkg_fakelib_switch`: `/user/app`, `app.pkg` with a debug header) not in `pkg_fakelib_off`, the
@@ -305,7 +305,7 @@ until the manifest changes). Toasts follow the console language, not `ui_lang`.
   `<TID>: fakelib: overlay off (overlay_off)`; `.ampr` is written with `"overlay_off": true` and the earlier
   "playgo" memo kept. Launch then mounts no overlay (empty `fakelib/`).
   Then, with `inject_ampr` (folder; a plain one not for a title in `ampr_off`), with `ampr_installed` (installed) and always for a pkg game (the package's own `libSceAmpr.sprx` cannot read the
-  `.pkg` named in `kraken.image`), every file of `/data/krakenmount/ampr/` (not `libkernel.sprx`) is copied on top,
+  `.pkg` named in `kraken.image`), every file of `/data/martosloader/ampr/` (not `libkernel.sprx`) is copied on top,
   so ours wins over the game's own `libSceAmpr.sprx`, except a game's or backport's ampr-emu-ng strictly newer than
   ours (the `ampr-emu-ng X.Y.Z` identity in both files; ours without one counts as older), which is kept and logged
   `<TID>: fakelib: kept the game's ampr-emu-ng <v> (newer than <v>)` (no ng downgrade, also over a hand-placed copy). `.ampr` records what fakelib was composed from: `{"ampr": {name: [size, mtime]} or null,
@@ -424,14 +424,14 @@ Auto-update (ampr-emu-ng): at start, when `ampr_auto_update` is on (whatever `in
 `https://api.github.com/repos/m4rt0s/ampr-emu-ng/releases/latest` (stable releases only; betas are
 pre-releases and skipped). When its `tag_name` is newer than the installed version, it downloads the
 asset `libSceAmpr.sprx` (size must equal the asset size, max 16 MiB, ELF or SELF magic), writes a temp
-file in `/data/krakenmount`, chmod 0777, renames it to `/data/krakenmount/ampr/libSceAmpr.sprx`, records
+file in `/data/martosloader`, chmod 0777, renames it to `/data/martosloader/ampr/libSceAmpr.sprx`, records
 it in `ampr.bundled` as `<tag> <len> <crc32>` and toasts `i18n::ampr_updated`. A copy we wrote (bundled
 or downloaded) is ours: the bundled copy replaces ours only when the bundled version is newer; a
 hand-placed file is kept by both, and ownership is checked again after the download. Network errors are
 logged and retried up to 3 times 20 s apart, then nothing until the next start. An install wakes the scan
 loop (fakelib refresh); one update runs at a time. Settings has "Update ampr-emu-ng now"
 (`POST /api/ampr/update`): forced, one attempt, installs the latest stable release whatever is
-installed; a hand-placed file is first moved to `/data/krakenmount/libSceAmpr.sprx.hand` (one backup,
+installed; a hand-placed file is first moved to `/data/martosloader/libSceAmpr.sprx.hand` (one backup,
 outside `ampr/`). HTTPS goes through the console's sceHttp/sceSsl with 4 built-in root CAs
 (from SMP).
 Self-update (`src/update.rs`): always on, no setting, once per start, on its own thread: GET
@@ -454,7 +454,7 @@ remount; a forced rebuild waits), purge waits for `paused` (it would empty the m
 cache (a purge cut short keeps its request and finishes in a later pass), and everything else
 gated on `paused` (self-update, `/api/quit`, the install queue, web delete/hide/uninstall/eject, `/api/state` `paused`)
 still waits. ponytail: the UI banner says paused while such a pass runs.
-Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/data/krakenmount/notify-icon.png`),
+Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/data/martosloader/notify-icon.png`),
 the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
 cannot be read; "Kraken Mount", title names and paths stay as they are. A failed game is retried
@@ -688,7 +688,7 @@ A failed mount-table read is never taken as a gone namespace (EIO, kept).
 ## Installed games (`src/installed.rs`)
 A title is installed when `/user/app/<TID>/app.pkg`, `/mnt/ext0/user/app/<TID>` or `/mnt/ext1/user/app/<TID>`
 exists (checked in that order, `copy_in`; only ENOENT/ENOTDIR counts as absent, any other stat error as present;
-the same test `register::is_ours` uses) and there is no marker `/data/krakenmount/installing/<TID>`. The marker is
+the same test `register::is_ours` uses) and there is no marker `/data/martosloader/installing/<TID>`. The marker is
 an empty file, written before a fresh base package goes to the console installer and removed only on reported
 success. A marker left behind (failed, cancelled, payload killed) means not installed: the FPKG keeps winning and
 mounting, and the UI shows "Install failed" with Reinstall.
@@ -765,7 +765,7 @@ shown with dump-forge's hint texts.
 
 ### Network shares (`src/shares.rs`, `src/smb.rs`, `ps5/smb.c`)
 The Install screen's Network tab saves SMB connections and browses their folders. Connections live in
-`/data/krakenmount/shares.json` (mode 0600; `id`, `name`, `host`, `share`, `user`, `pass`, `domain`, `dir`), not in
+`/data/martosloader/shares.json` (mode 0600; `id`, `name`, `host`, `share`, `user`, `pass`, `domain`, `dir`), not in
 `config.toml`: the web UI never receives a password (`has_pass` only; a save without `pass` keeps the stored one).
 `host`, `share` and `dir` are checked (no control characters, no slashes in host/share, no `..`). One connected
 `smb::Share` per connection is kept; a failed browse drops it and retries once on a new session. Browsing lists a
@@ -785,14 +785,14 @@ Each folder directly in a connection's folder is a game's folder (the `.pkg` fil
 ""). A scan (`POST /api/netlib/scan`, one thread per share, one at a time per share) lists every folder, and reads the
 headers of the `.pkg` files of the folders whose signature (names and sizes of their `.pkg` files) changed since the
 cache: `scan::class_from` over `SmbFile`, which gives kind, content id, title id, name and version. The result is cached
-in `/data/krakenmount/netlib/<share id>.json` (`{scanned, folders: {name: {sig, pkgs}}}`, written every 10 folders and at
+in `/data/martosloader/netlib/<share id>.json` (`{scanned, folders: {name: {sig, pkgs}}}`, written every 10 folders and at
 the end), removed when the share is edited or deleted. A folder that fails to read is left out and read again by the
 next scan. `GET /api/netlib/<share id>` answers from the cache without touching the network. One game per (folder,
 title id): its base package gives the name and version; patches and DLC of the same title id are listed under it. The
 scan shares the share's one SMB session with browsing and installs, so it slows a running install's reads.
 Covers: for each title id of a folder without one, the scan reads `sce_sys/icon0.png` (CNT entry 0x1200,
 `scan::pkg_icon`, a PNG of at most 4 MiB) from the title's base package, else its patch, and writes it to
-`/data/krakenmount/netlib/<share id>/<TID>.png`; a package with no icon leaves an empty file (not read again), a read
+`/data/martosloader/netlib/<share id>/<TID>.png`; a package with no icon leaves an empty file (not read again), a read
 error leaves nothing (tried again by the next scan).
 The game sheet has an AMPR row from `/api/state` field `ampr` (native, plain, pkg, zstd, lz4 or own: how the game's AMPR reads run; installed rows follow ampr_installed / ng_pkg_on, a .pkg from disk is always pkg). UI: while an install runs a box pinned bottom right (every screen except Install > Running) shows its name, bar, phase, bytes and the queue length, and for 8 s after it ends its result; clicking it opens Install > Running. The Install pane opens on Network and shows the library of the first share (the share list picks another; each row shows the share's used / total space with a bar, from `POST /api/shares/space` = SMB statvfs); each tile shows `PPSA… - size of the base package`. Clicking a saved share's name opens its library (edit and delete are icon buttons; delete asks twice): a grid of cover cards (the Install pane drops its 60rem limit while it shows; tiles are at least 13rem so the version is not cut) (same tile as the Library: corner badge NOT INSTALLED /
 UPDATE / INSTALLED from the console's installed games, cover, name, title id, version), a search box, a sort (default newest first; name, newest, oldest, largest, smallest, not installed first; the date is the later of the package files' created and modified time and the folder's modified time (moving a game into a new folder counts as adding it), `mtime` in the cache) and a "hide installed" filter, Scan and Folders (the raw browser). A scan starts by itself the first time. A card opens a sheet with
@@ -809,7 +809,7 @@ exit-spawned ELF included) logs the exit status from the event's data on the `ex
 dump with that pid. If none is there yet, it looks once more when that session's cleanup ends (0.4 to
 3 s later), and logs `pid=... killed by signal N; no crash dump ...` when a killed game left none. A
 match logs `<TID>: crashed (<process>, <status>), dump found at exit|<ms> ms after exit; the console's
-crash dump: <folder path>` and is kept as the title's last crash in `/data/krakenmount/crashes.json`
+crash dump: <folder path>` and is kept as the title's last crash in `/data/martosloader/crashes.json`
 (`{"<TID>": {at, process, folder, status}}`, temp file + rename), so it survives a payload restart or a
 reboot. Not in the game's cache: for a pkg the cache is /app0, so the game would see the file.
 
@@ -828,7 +828,7 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   it), an image or folder holding an image ShadowMount+ has mounted (`/mnt/shadowmnt`, fails closed).
 - Delete and move also refuse what Kraken Mount holds (`web::files_guard`, at, inside or above): every library
   game's source and mounted folder (the game sheet's Delete does the unregister), image mounts and their image
-  files, a queued or running install's `.pkg`, the caches (`/data/krakenmount/caches`), the `installing` markers and
+  files, a queued or running install's `.pkg`, the caches (`/data/martosloader/caches`), the `installing` markers and
   the saved copy `kraken-mount.elf` and its `bundle/` dir; each also as resolved (links above it). Writing (copy, unpack, mkdir, move target)
   is refused at or inside them.
 - Move is `rename` on one device (the device is compared again right before each rename: a cross-device rename can
@@ -894,7 +894,7 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
 ## Module interfaces (contract between modules; keep these names)
 ```rust
 // config.rs
-pub const CONFIG_PATH: &str = "/data/krakenmount/config.toml";
+pub const CONFIG_PATH: &str = "/data/martosloader/config.toml";
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings { pub scan_paths: Vec<String>, pub exclude: Vec<String>, pub include: Vec<String>, pub inject_ampr: bool,
   pub ampr_installed: bool, pub ampr_installed_on: Vec<String>, pub ampr_installed_off: Vec<String>, pub install_delete_source: bool, pub add_emulators: bool,
@@ -962,8 +962,8 @@ pub fn valid_tid(t: &str) -> bool;
 pub fn homebrew(t: &str) -> bool;                          // valid_tid and not CUSA/PPSA: running, it does not pause the scan loop
 
 // cache.rs
-pub const CACHES: &str = "/data/krakenmount/caches";
-pub const AMPR_DIR: &str = "/data/krakenmount/ampr";
+pub const CACHES: &str = "/data/martosloader/caches";
+pub const AMPR_DIR: &str = "/data/martosloader/ampr";
 pub fn dir(tid: &str) -> std::path::PathBuf;
 pub fn peek_pkg(pkg: &std::path::Path) -> std::io::Result<(String, String, String)>; // title_id, name, version (via scan::parse_param)
 pub fn pkg_file(pkg: &std::path::Path, name: &str) -> std::io::Result<Vec<u8>>; // one file, e.g. "sce_sys/icon0.png"
@@ -1012,7 +1012,7 @@ pub fn forget(tid: &str);                                 // after an auto-remov
 pub fn is_ours(title_id: &str) -> Result<(), std::path::PathBuf>; // Err(path) = an installed copy (installed::copy_in), or no staged param.json: never auto-remove
 
 // installed.rs (see Installed games; the *_in(root, ..) variants take the install root)
-pub const MARKERS: &str = "/data/krakenmount/installing";
+pub const MARKERS: &str = "/data/martosloader/installing";
 #[derive(Debug, Clone)]
 pub struct Game { pub title_id: String, pub title_name: String, pub version: String,
   pub path: std::path::PathBuf /* /user/app/<TID> or /mnt/extN/user/app/<TID> */, pub size: u64, pub retail: bool }
@@ -1054,7 +1054,7 @@ pub fn serve_conn(conn: std::net::TcpStream, head: &str);           // a loopbac
 // main.rs (shared version compare, used by cache.rs for ampr-emu-ng identities)
 pub(crate) fn parse_version(v: &str) -> Option<(u32, u32, u32)>; // "X.Y.Z", leading "v" allowed
 pub(crate) fn newer(a: Option<&str>, b: Option<&str>) -> bool;   // a strictly newer than b; an unknown version is older than any
-// main.rs (the pushed ELF's assets: embedded in stage 2, /data/krakenmount/bundle/<name> in stage 1; None = missing, logged once per name)
+// main.rs (the pushed ELF's assets: embedded in stage 2, /data/martosloader/bundle/<name> in stage 1; None = missing, logged once per name)
 pub const BUNDLE: &str;
 pub(crate) fn bundled(name: &str) -> Option<Cow<'static, [u8]>>;
 pub(crate) fn bundled_version(name: &str) -> Option<String>; // a bundled VERSION file, trimmed
@@ -1369,19 +1369,19 @@ answers, and two copies would scan at once. The install fails and its marker mea
 `ps5/build.sh` first writes `target/ps5/ui.html.gz` (the page with the version filled in, `gzip -9n`; both stages
 embed it, feature `ui-gz`, env `KRAKEN_UI_GZ`), then builds twice: stage 1, then stage 2 (`--features self-copy`,
 env `KRAKEN_SELF_ELF`) embedding stage 1 and the assets (ampr-emu-ng, dlc_emu, pgo_stub with their `VERSION`s,
-`icon0.png`). Stage 1 embeds no asset: `main::bundled(name)` reads `/data/krakenmount/bundle/<name>` there (the
+`icon0.png`). Stage 1 embeds no asset: `main::bundled(name)` reads `/data/martosloader/bundle/<name>` there (the
 embedded bytes in stage 2). A missing bundle file is logged once per name (`bundle: read <path>: <error>; push
 kraken-mount.elf again`) and that asset is skipped: the installed ampr-emu-ng stays, caches are built without the
 emulators (and the `emus` state is not compared, so a fresh fakelib keeps the ones it has), no icon is written.
 The bundled ampr-emu-ng is identified by its version, length and crc32, computed once per start.
 The pushed stage 2, before it takes the port, toasts or starts a thread: writes each asset to the bundle dir, then
-stage 1 to `/data/krakenmount/kraken-mount.elf` (each only when the size or bytes differ; temp + fsync + rename,
+stage 1 to `/data/martosloader/martosloader.elf` (each only when the size or bytes differ; temp + fsync + rename,
 0777; the last pushed wins), sends stage 1 to elfldr (127.0.0.1:9021, `update::send_to_elfldr`), logs
 `handover: ... sent to elfldr; this copy exits` and exits. Stage 1 then starts as any copy does (`take_port`).
 When a write or the send fails it logs `handover: <error>; this copy stays` and goes on as the full instance with
 its embedded assets (a failed asset write leaves the old self copy in place). The tile opens the AppCache'd page; on the console's own browser
 (127.0.0.1:8097) a failed `/api/state` makes it ask elfldr once per page load:
-`GET http://127.0.0.1:9021/data/krakenmount/kraken-mount.elf?args=serve&pipe=0&n=<nonce>`, then it keeps polling.
+`GET http://127.0.0.1:9021/data/martosloader/martosloader.elf?args=serve&pipe=0&n=<nonce>`, then it keeps polling.
 Self-update (as Dump Forge): `POST /api/self_update` sends the newer release's `kraken-mount.elf` to elfldr
 (127.0.0.1:9021); that copy, being a stage 2 build, saves its bundle and its own stage 1 as the self copy and hands over to it, and
 stage 1 takes over port 8097 (`web::take_port` asks this one to quit), so the tile starts the new version. ps5-payload-manager updates it too:
@@ -1407,4 +1407,4 @@ details_url. The ELF must be named `kraken-mount.elf`. Written with printf, then
 
 ## Name
 
-The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Internal names stay Kraken (`/data/krakenmount`, `kraken.log`, `KRKN00001`, payload path), so existing data and registrations keep working.
+The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Internal names stay Kraken (`/data/martosloader`, `kraken.log`, `KRKN00001`, payload path), so existing data and registrations keep working.

@@ -1,8 +1,8 @@
-//! Settings from /data/krakenmount/config.toml (DESIGN.md "Settings").
+//! Settings from /data/martosloader/config.toml (DESIGN.md "Settings").
 //! ponytail: a flat TOML subset (key = string | bool | integer | array of strings, # comments),
 //! no tables; a toml crate when the file needs more.
 use serde_json::{json, Value};
-pub const CONFIG_PATH: &str = "/data/krakenmount/config.toml";
+pub const CONFIG_PATH: &str = "/data/martosloader/config.toml";
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
@@ -14,7 +14,7 @@ pub struct Settings {
     pub include: Vec<String>,
     pub inject_ampr: bool,
     /// Installed games run through ampr-emu-ng: a debug FPKG install from its app.pkg (pkg mode),
-    /// a retail one with /data/krakenmount/ampr/* in its fakelib. Per title: `ng_installed`.
+    /// a retail one with /data/martosloader/ampr/* in its fakelib. Per title: `ng_installed`.
     pub ampr_installed: bool,
     /// Title ids that override `ampr_installed` (on / off) for one installed game.
     pub ampr_installed_on: Vec<String>,
@@ -50,7 +50,7 @@ pub struct Settings {
     pub auto_remove_missing: bool,
     pub auto_remove_delay_secs: u64,
     pub notify: bool,
-    /// Write /data/krakenmount/kraken.log (the payload's stdout always gets the lines).
+    /// Write /data/martosloader/martosloader.log (the payload's stdout always gets the lines).
     pub log: bool,
     pub debug: bool,
     /// Who reaches the web UI: "all" or "loopback" (web.rs; read at start).
@@ -169,8 +169,8 @@ const HELP: &[(&str, &str)] = &[
     ("scanpath", "replaces the default scan roots (/data/homebrew, /data/etaHEN/games, <drive>/homebrew, ...)"),
     ("exclude", "absolute paths the scan skips: a source at one of them or under it is not listed or registered (a registered title stays registered)"),
     ("include", "absolute paths the scan sees again under an exclude entry: the most specific entry of exclude and include that covers a source decides, exclude on a tie"),
-    ("inject_ampr", "true = copy /data/krakenmount/ampr/* on top of a folder game's fakelib (pkg games always get it; a change only refreshes fakelib/)"),
-    ("ampr_installed", "true = installed games run through ampr-emu-ng: a debug FPKG install starts from its app.pkg (pkg mode, rebuilds the cache), a retail one gets /data/krakenmount/ampr/* in its fakelib"),
+    ("inject_ampr", "true = copy /data/martosloader/ampr/* on top of a folder game's fakelib (pkg games always get it; a change only refreshes fakelib/)"),
+    ("ampr_installed", "true = installed games run through ampr-emu-ng: a debug FPKG install starts from its app.pkg (pkg mode, rebuilds the cache), a retail one gets /data/martosloader/ampr/* in its fakelib"),
     ("ampr_installed_on", "title ids of installed games that run through ampr-emu-ng whatever ampr_installed says"),
     ("ampr_installed_off", "title ids of installed games that run without ampr-emu-ng whatever ampr_installed says"),
     ("install_delete_source", "true = delete the source .pkg once the console reports its install done (Install tab)"),
@@ -190,8 +190,8 @@ const HELP: &[(&str, &str)] = &[
     ("auto_remove_missing", "true = remove a title from the home screen when its source is missing for auto_remove_delay_seconds (the cache stays; not while a game runs, not with DLC in /user/addcont/<TID>)"),
     ("auto_remove_delay_seconds", "how long a source must stay missing before auto_remove_missing removes its title, 1..86400"),
     ("notify", "true = system toasts"),
-    ("log", "true = write /data/krakenmount/kraken.log (starts over past 1 MiB)"),
-    ("debug", "true = klog capture to /data/krakenmount/klog.txt and the /file/data/... route"),
+    ("log", "true = write /data/martosloader/martosloader.log (starts over past 1 MiB)"),
+    ("debug", "true = klog capture to /data/martosloader/klog.txt and the /file/data/... route"),
     ("web_ui", "who reaches the web UI on port 8097: \"all\" = every host, \"loopback\" = only this console's browser (127.0.0.1); read at start. Switching to loopback from a remote browser locks it out: switch back in the console's browser"),
     ("ui_theme", "web UI theme: \"dark\" or \"light\""),
     ("ui_scheme", "web UI color scheme: \"abyss\", \"ember\", \"moss\", \"cobalt\", \"dusk\", \"rose\", \"sand\", \"volt\" or \"mono\""),

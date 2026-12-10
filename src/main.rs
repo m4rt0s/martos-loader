@@ -43,7 +43,7 @@ const RETRY_FAILED: Duration = Duration::from_secs(600);
 static CACHES_CHANGED: AtomicBool = AtomicBool::new(true);
 use web::State;
 
-pub const DATA_DIR: &str = "/data/krakenmount";
+pub const DATA_DIR: &str = "/data/martosloader";
 
 /// A system toast when `notify=1`; always logged.
 fn toast(s: &Settings, msg: &str) {
@@ -449,7 +449,7 @@ fn publish(state: &State, r: &scan::ScanResult) {
 /// Debug: copies /dev/klog to klog.txt. ponytail: restarts the file at 4 MiB; /dev/klog has one reader.
 fn klog_capture() {
     use std::io::{Read, Write};
-    const OUT: &str = "/data/krakenmount/klog.txt";
+    const OUT: &str = "/data/martosloader/klog.txt";
     let mut klog = match std::fs::File::open("/dev/klog") {
         Ok(f) => f,
         Err(e) => {
@@ -485,12 +485,12 @@ fn klog_capture() {
 }
 
 /// The ELF the tile's page asks elfldr to start (ui.html `ELF`).
-pub const SELF_COPY: &str = "/data/krakenmount/kraken-mount.elf";
+pub const SELF_COPY: &str = "/data/martosloader/martosloader.elf";
 /// Stage 1 of ps5/build.sh, embedded only in the pushed (stage 2) ELF.
 #[cfg(feature = "self-copy")]
 const SELF_ELF: &[u8] = include_bytes!(env!("KRAKEN_SELF_ELF"));
 /// The assets of the pushed ELF, written by stage 2; stage 1 embeds none and reads them here.
-pub const BUNDLE: &str = "/data/krakenmount/bundle";
+pub const BUNDLE: &str = "/data/martosloader/bundle";
 #[cfg(feature = "self-copy")]
 const ASSETS: [(&str, &[u8]); 9] = [
     (AMPR_ASSET, include_bytes!("../vendor/ampr-emu-ng/libSceAmpr.sprx")),
@@ -516,7 +516,7 @@ pub(crate) fn bundled(name: &str) -> Option<std::borrow::Cow<'static, [u8]>> {
             let mut l = LOGGED.lock().unwrap();
             if !l.iter().any(|n| n == name) {
                 l.push(name.into());
-                log!("bundle: read {BUNDLE}/{name}: {e}; push kraken-mount.elf again");
+                log!("bundle: read {BUNDLE}/{name}: {e}; push martosloader.elf again");
             }
             None
         }
@@ -587,7 +587,7 @@ fn bundled_ampr() -> Option<&'static (String, usize, u32)> {
 }
 /// `<version> <len> <crc32>` of the copy we last wrote (v0.4.0: `<len> <crc32>`). Outside AMPR_DIR:
 /// every file there goes into fakelib/.
-const BUNDLED_MARK: &str = "/data/krakenmount/ampr.bundled";
+const BUNDLED_MARK: &str = "/data/martosloader/ampr.bundled";
 const AMPR_RELEASE_URL: &str = "https://api.github.com/repos/m4rt0s/ampr-emu-ng/releases/latest";
 const AMPR_ASSET: &str = "libSceAmpr.sprx";
 
@@ -767,7 +767,7 @@ pub(crate) fn get_retry(prefix: &str, url: &str, max: usize, attempts: u32) -> R
 }
 
 /// A hand-placed libSceAmpr.sprx moved aside by a forced update. ponytail: one backup, the next replaces it.
-const HAND_BACKUP: &str = "/data/krakenmount/libSceAmpr.sprx.hand";
+const HAND_BACKUP: &str = "/data/martosloader/libSceAmpr.sprx.hand";
 const AMPR_MAX: usize = 16 << 20;
 /// One update at a time: the start-up check and the web UI's "Update now" share it.
 static AMPR_UPDATING: AtomicBool = AtomicBool::new(false);

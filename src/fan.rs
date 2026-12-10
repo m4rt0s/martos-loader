@@ -16,7 +16,7 @@ const SET: libc::c_ulong = 0xC01C_8F07;
 /// The 28-byte profile; byte 2 = selector (0), byte 5 = the target in degrees C.
 const PROFILE: usize = 28;
 const TARGET: usize = 5;
-const STOCK_PATH: &str = "/data/krakenmount/fan_stock";
+const STOCK_PATH: &str = "/data/martosloader/fan_stock";
 const TICK: Duration = Duration::from_secs(3);
 const REAPPLY: Duration = Duration::from_secs(15);
 /// 10 min of SoC samples at TICK.
