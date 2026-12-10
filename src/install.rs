@@ -416,6 +416,15 @@ static JOBS: OnceLock<(Mutex<Jobs>, Condvar)> = OnceLock::new();
 static STATE: OnceLock<Arc<State>> = OnceLock::new();
 /// Set by `cancel`, cleared when the next job starts.
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// The user chose to install while a game runs (POST /api/install/now): the wait for the game to exit is skipped.
+/// Cleared when the queue runs empty, so it never outlives the installs it was given for.
+static NOW: AtomicBool = AtomicBool::new(false);
+
+/// Lets the queued and running installs go on while a game runs, until the queue is empty.
+pub fn install_now() {
+    log!("install: asked to run while a game runs");
+    NOW.store(true, Ordering::SeqCst);
+}
 /// The title id of the running base install (`busy_tid`).
 static BUSY: Mutex<Option<String>> = Mutex::new(None);
 /// The package served now, for `serve_conn`.
@@ -805,6 +814,7 @@ fn worker(state: Arc<State>) {
             loop {
                 // Under the lock, as enqueue's check: a job queued after this starts a new thread.
                 if j.current.is_none() && j.queue.is_empty() {
+                    NOW.store(false, Ordering::SeqCst);
                     j.worker = false;
                     return;
                 }
@@ -851,8 +861,8 @@ impl Drop for Busy {
 fn run(state: &State, e: &Entry) -> String {
     let (tid, path) = (e.job.title_id.as_str(), &e.src.path);
     let mut said = false;
-    // No install while a game runs.
-    while state.paused() {
+    // No install while a game runs, unless the user chose to (install_now).
+    while state.paused() && !NOW.load(Ordering::SeqCst) {
         if CANCEL.load(Ordering::SeqCst) {
             return "cancelled".into();
         }

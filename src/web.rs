@@ -720,6 +720,10 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         ("POST", "/api/install/cancel") => {
             if crate::install::cancel() { no_content() } else { reply(404, "text/plain", "no install is running") }
         }
+        ("POST", "/api/install/now") => {
+            crate::install::install_now();
+            no_content()
+        }
         ("POST", "/api/install/delete-source") => delete_source(state, body),
         ("GET", "/api/shares") => reply(200, "application/json", crate::shares::list_json().to_string()),
         ("POST", "/api/install/net") => post_install_net(body),
