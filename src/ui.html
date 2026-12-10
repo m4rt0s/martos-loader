@@ -1473,6 +1473,20 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .banner:not(.warn):not(.ok):before { background: var(--danger); color: var(--bg); }
 #update.show { padding-right: var(--space-4); }
 
+/* Library toolbar: one row of same-height pills (search, sort, filter, actions). */
+.nlbar .nltools .search { height: 2.7rem; border: 0; border-radius: 999px; background: var(--surface-2); padding: 0 var(--space-5); }
+.nlbar .nlsortbox { height: 2.7rem; padding-left: var(--space-4); border-radius: 999px; background: var(--surface-2); gap: 0; }
+.nlbar .nlsortbox:hover { background: var(--line); }
+.nlbar .nlsortbox > span { margin-right: var(--space-1); }
+.nlbar .nlsortbox select { height: 100%; min-width: 10rem; padding-left: 0; border: 0; border-radius: 999px; background: transparent; color: var(--ink); }
+.nlbar .nlsortbox select:hover { background: transparent; }
+.nlbar .nltools .chips .seg-opt, .nlbar .netbtns button { height: 2.7rem; padding: 0 var(--space-5); background: var(--surface-2); }
+.nlbar .nltools .chips .seg-opt:hover, .nlbar .netbtns button:hover { background: var(--line); }
+.nlbar .netbtns { padding-left: var(--space-3); border-left: 1px solid var(--line); }
+.nlbar .netbtns #nl-scan { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+#netform { padding-bottom: var(--space-6); }
+#netform .netactions { margin-top: var(--space-4); }
+
 /* Shares as tabs: one pill per share, the open one filled; its space meter and an options gear sit at the end of the line. */
 .netstrip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
 .nettabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
