@@ -1459,6 +1459,22 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .netmain.sel .bpname b:before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.5rem; border-radius: 50%; background: var(--accent); vertical-align: 0.05rem; }
 @media (hover: hover) { .netmain:hover .bpname b { text-decoration: underline; } }
 @media (hover: none) { .card:hover { -webkit-transform: none; transform: none; } .card:hover:after { box-shadow: none; } }
+
+/* Shares as tabs: one pill per share, the open one filled; its space meter and an options gear sit at the end of the line. */
+.netstrip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
+.nettabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.nettab { height: 2.7rem; padding: 0 var(--space-4); background: var(--surface-2); color: var(--ink-2); font-size: 1.1rem; }
+.nettab .neticon { width: 1.3rem; height: 1.3rem; }
+.nettab[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+.nettab, .netstrip .netadd { border-radius: 999px; }
+.netstrip .netadd { background: transparent; color: var(--accent); }
+.netside { position: relative; display: flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+.netside .netspace { width: 14rem; }
+.netgear { width: 2.7rem; padding: 0; }
+.netmenu { position: absolute; right: 0; top: calc(100% + var(--space-2)); z-index: var(--z-sticky); display: flex; flex-direction: column; gap: var(--space-1); min-width: 13rem; padding: var(--space-2); border-radius: var(--radius-lg); background: var(--surface-2); box-shadow: var(--shadow); }
+.netmenu button { justify-content: flex-start; width: 100%; height: 2.6rem; border-radius: var(--radius); background: transparent; }
+.netmenu button:hover { background: var(--line); }
+@media (max-width: 699px) { .netside { margin-left: 0; width: 100%; } }
 </style>
 </head>
 <body>
@@ -1599,9 +1615,12 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <p class="bphint ihint" data-i18n="netHint">Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.</p>
     <p class="msg err" id="netmsg" role="alert"></p>
     <section class="group" aria-labelledby="itab-net">
-      <div id="netlist"></div>
+      <div class="netstrip">
+        <div id="netlist" class="nettabs"></div>
+        <button class="small netadd" type="button" id="netadd" data-i18n="netAdd">Add a share</button>
+        <div class="netside" id="netside"></div>
+      </div>
       <p class="dstats ihint" id="netnone" hidden data-i18n="netNone">No network share saved yet.</p>
-      <button class="small primary netadd" type="button" id="netadd" data-i18n="netAdd">Add a share</button>
     </section>
     <section class="group" id="netform" aria-labelledby="g-netform" hidden>
       <h3 id="g-netform" data-i18n="netFormTitle">Network share</h3>
@@ -2151,7 +2170,7 @@ var MSG = {
     driveStats: '{used} used · {free} free · {total} total', driveGames: '{n} games · {size}', driveNoGames: 'No games',
     showGames: 'Show games', noDrives: 'No drives found.',
     hiddenTab: 'Hidden', hide: 'Hide', unhide: 'Unhide', hdUnhideAll: 'Unhide all',
-    itNet: 'Network', netHint: 'Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.', netNone: 'No network share saved yet.', netAdd: 'Add a share', netFormTitle: 'Network share', netName: 'Name', netHost: 'Server', netHostHint: 'Name or IP address, e.g. 192.168.0.10', netShare: 'Share', netDir: 'Folder', netDirHint: 'Where browsing starts, inside the share. Empty = the root.', netUser: 'User', netUserHint: 'Empty = guest.', netPass: 'Password', netPassKept: 'Leave empty to keep the saved password.', netDomain: 'Domain', netClose: 'Close', netLoading: 'Loading...', netEmpty: 'No folders or .pkg files here.', netOpen: 'Browse', netEdit: 'Edit', netDelete: 'Delete', netSure: 'Delete? Press again', netFailed: 'Network share: {error}', netFolders: 'Folders', netScan: 'Scan', netScanning: 'Scanning... {done} / {total}', netScanned: '{n} games', netMissing: 'Hide installed', netFree: '{free} free', netSort: 'Sort', nsrtName: 'Name', nsrtNew: 'Newest first', nsrtOld: 'Oldest first', nsrtBig: 'Largest first', nsrtSmall: 'Smallest first', nsrtTodo: 'Not installed first', netLibEmpty: 'No games to show.', nlSt_new: 'NOT INSTALLED', nlSt_update: 'UPDATE', nlSt_installed: 'INSTALLED', nsKind_base: 'Base game', nsKind_patch: 'Updates', nsKind_dlc: 'DLC', nsNoBase: 'This folder has no base game package: install the game from somewhere else first.', nsAll: 'Install all', nsAllN: 'Install all ({n})', nsAllDone: 'Nothing left to install',
+    itNet: 'Network', netOptions: 'Options', netHint: 'Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.', netNone: 'No network share saved yet.', netAdd: 'Add a share', netFormTitle: 'Network share', netName: 'Name', netHost: 'Server', netHostHint: 'Name or IP address, e.g. 192.168.0.10', netShare: 'Share', netDir: 'Folder', netDirHint: 'Where browsing starts, inside the share. Empty = the root.', netUser: 'User', netUserHint: 'Empty = guest.', netPass: 'Password', netPassKept: 'Leave empty to keep the saved password.', netDomain: 'Domain', netClose: 'Close', netLoading: 'Loading...', netEmpty: 'No folders or .pkg files here.', netOpen: 'Browse', netEdit: 'Edit', netDelete: 'Delete', netSure: 'Delete? Press again', netFailed: 'Network share: {error}', netFolders: 'Folders', netScan: 'Scan', netScanning: 'Scanning... {done} / {total}', netScanned: '{n} games', netMissing: 'Hide installed', netFree: '{free} free', netSort: 'Sort', nsrtName: 'Name', nsrtNew: 'Newest first', nsrtOld: 'Oldest first', nsrtBig: 'Largest first', nsrtSmall: 'Smallest first', nsrtTodo: 'Not installed first', netLibEmpty: 'No games to show.', nlSt_new: 'NOT INSTALLED', nlSt_update: 'UPDATE', nlSt_installed: 'INSTALLED', nsKind_base: 'Base game', nsKind_patch: 'Updates', nsKind_dlc: 'DLC', nsNoBase: 'This folder has no base game package: install the game from somewhere else first.', nsAll: 'Install all', nsAllN: 'Install all ({n})', nsAllDone: 'Nothing left to install',
     itRun: 'Running', itKept: 'Already installed', irunNone: 'Nothing is installing right now.', keptNone: 'No installed game has its .pkg in the scan folders.',
     hdDelText: 'It is deleted from the drive: {path}. This cannot be undone.', hdDelFailed: 'Could not delete: {error}',
     dupTab: 'Duplicates',
@@ -3109,7 +3128,7 @@ var MSG = {
     driveStats: '{used} usado · {free} libre · {total} en total', driveGames: '{n} juegos · {size}', driveNoGames: 'Sin juegos',
     showGames: 'Mostrar juegos', noDrives: 'No se encontraron unidades.',
     hiddenTab: 'Ocultos', hide: 'Ocultar', unhide: 'Mostrar', hdUnhideAll: 'Mostrar todos',
-    itNet: 'Red', netHint: 'Recursos de red (SMB) con archivos .pkg. Guarda un recurso y explóralo para ver sus paquetes.', netNone: 'Aún no hay ningún recurso de red guardado.', netAdd: 'Añadir recurso', netFormTitle: 'Recurso de red', netName: 'Nombre', netHost: 'Servidor', netHostHint: 'Nombre o dirección IP, p. ej. 192.168.0.10', netShare: 'Recurso compartido', netDir: 'Carpeta', netDirHint: 'Dónde empieza la exploración, dentro del recurso. Vacío = la raíz.', netUser: 'Usuario', netUserHint: 'Vacío = invitado.', netPass: 'Contraseña', netPassKept: 'Déjala vacía para conservar la guardada.', netDomain: 'Dominio', netClose: 'Cerrar', netLoading: 'Cargando...', netEmpty: 'No hay carpetas ni archivos .pkg aquí.', netOpen: 'Explorar', netEdit: 'Editar', netDelete: 'Borrar', netSure: '¿Borrar? Pulsa otra vez', netFailed: 'Recurso de red: {error}', netFolders: 'Carpetas', netScan: 'Escanear', netScanning: 'Escaneando... {done} / {total}', netScanned: '{n} juegos', netMissing: 'Ocultar instalados', netFree: '{free} libres', netSort: 'Ordenar', nsrtName: 'Nombre', nsrtNew: 'Más recientes', nsrtOld: 'Más antiguos', nsrtBig: 'Mayor tamaño', nsrtSmall: 'Menor tamaño', nsrtTodo: 'Sin instalar primero', netLibEmpty: 'No hay juegos que mostrar.', nlSt_new: 'NO INSTALADO', nlSt_update: 'ACTUALIZAR', nlSt_installed: 'INSTALADO', nsKind_base: 'Juego base', nsKind_patch: 'Actualizaciones', nsKind_dlc: 'DLC', nsNoBase: 'Esta carpeta no trae el paquete del juego base: instala antes el juego desde otro sitio.', nsAll: 'Instalar todo', nsAllN: 'Instalar todo ({n})', nsAllDone: 'No queda nada por instalar',
+    itNet: 'Red', netOptions: 'Opciones', netHint: 'Recursos de red (SMB) con archivos .pkg. Guarda un recurso y explóralo para ver sus paquetes.', netNone: 'Aún no hay ningún recurso de red guardado.', netAdd: 'Añadir recurso', netFormTitle: 'Recurso de red', netName: 'Nombre', netHost: 'Servidor', netHostHint: 'Nombre o dirección IP, p. ej. 192.168.0.10', netShare: 'Recurso compartido', netDir: 'Carpeta', netDirHint: 'Dónde empieza la exploración, dentro del recurso. Vacío = la raíz.', netUser: 'Usuario', netUserHint: 'Vacío = invitado.', netPass: 'Contraseña', netPassKept: 'Déjala vacía para conservar la guardada.', netDomain: 'Dominio', netClose: 'Cerrar', netLoading: 'Cargando...', netEmpty: 'No hay carpetas ni archivos .pkg aquí.', netOpen: 'Explorar', netEdit: 'Editar', netDelete: 'Borrar', netSure: '¿Borrar? Pulsa otra vez', netFailed: 'Recurso de red: {error}', netFolders: 'Carpetas', netScan: 'Escanear', netScanning: 'Escaneando... {done} / {total}', netScanned: '{n} juegos', netMissing: 'Ocultar instalados', netFree: '{free} libres', netSort: 'Ordenar', nsrtName: 'Nombre', nsrtNew: 'Más recientes', nsrtOld: 'Más antiguos', nsrtBig: 'Mayor tamaño', nsrtSmall: 'Menor tamaño', nsrtTodo: 'Sin instalar primero', netLibEmpty: 'No hay juegos que mostrar.', nlSt_new: 'NO INSTALADO', nlSt_update: 'ACTUALIZAR', nlSt_installed: 'INSTALADO', nsKind_base: 'Juego base', nsKind_patch: 'Actualizaciones', nsKind_dlc: 'DLC', nsNoBase: 'Esta carpeta no trae el paquete del juego base: instala antes el juego desde otro sitio.', nsAll: 'Instalar todo', nsAllN: 'Instalar todo ({n})', nsAllDone: 'No queda nada por instalar',
     itRun: 'En curso', itKept: 'Ya instalado', irunNone: 'No se está instalando nada ahora.', keptNone: 'Ningún juego instalado tiene su .pkg en las carpetas de escaneo.',
     hdDelText: 'Se eliminará de la unidad: {path}. No se puede deshacer.', hdDelFailed: 'No se pudo eliminar: {error}',
     dupTab: 'Duplicados',
@@ -6312,6 +6331,7 @@ var NET_ICON = {
   file: ['M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v4h4'],
   more: ['M9 6l6 6-6 6'],
   edit: ['M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z', 'M14 6l4 4'],
+  gear: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'],
   trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5M14 11v5']
 };
 // "192.168.0.10 · Juegos / PS5 PKGs · juan"
@@ -6322,49 +6342,63 @@ function netInstallView(e) {
   var st = instState(e.job), failed = instFailed(instResults()[e.job]);
   return { st: st, failed: failed, text: st === 'current' ? t('installingPct', { p: instPercent() }) : st === 'queued' ? t('iQueued') : failed ? t('reinstall') : t('install') };
 }
+var netMenu = false;
+document.addEventListener('click', function () { if (netMenu) { netMenu = false; renderNet(); } });
 function renderNet() {
   renderNetLib();
   // Rebuilt only when what it shows changed (every install poll calls it), so focus stays put.
   var views = netBr && netBr.entries ? netBr.entries.map(function (e) { return e.job ? netInstallView(e) : null; }) : [];
-  var sig = JSON.stringify([shares, netSpace, nl && nl.c.id, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
+  var sig = JSON.stringify([netMenu, shares, netSpace, nl && nl.c.id, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
   if (sig === netSig) return;
   netSig = sig;
   var had = document.activeElement && $('netentries').contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
   var box = $('netlist');
   box.textContent = '';
   shares.forEach(function (c) {
-    var row = el('div', 'bprow netshare'), main = el('button', 'netmain'), name = el('div', 'bpname');
-    main.type = 'button';
-    main.title = t('netOpen');
-    if (nl && nl.c.id === c.id) main.className += ' sel';
-    main.setAttribute('aria-pressed', String(!!nl && nl.c.id === c.id));
-    main.appendChild(netIcon(NET_ICON.server));
-    name.appendChild(el('b', null, c.name));
-    main.title = t('netOpen') + ' - ' + netSub(c);
-    main.appendChild(name);
-    main.onclick = function () { netLibOpen(c); };
-    row.appendChild(main);
-    var sp = netSpace[c.id];
+    var tab = el('button', 'nettab'), on = !!nl && nl.c.id === c.id;
+    tab.type = 'button';
+    tab.setAttribute('aria-pressed', String(on));
+    tab.title = netSub(c);
+    tab.appendChild(netIcon(NET_ICON.server));
+    tab.appendChild(el('span', null, c.name));
+    tab.onclick = function () { netMenu = false; netLibOpen(c); };
+    box.appendChild(tab);
+  });
+  // Space meter and the options gear of the open share (the first one before any is open).
+  var side = $('netside'), cur = null;
+  shares.forEach(function (c) { if (!cur && nl && nl.c.id === c.id) cur = c; });
+  cur = cur || shares[0];
+  side.textContent = '';
+  if (cur) {
+    var sp = netSpace[cur.id];
     if (sp) {
       var used = Math.max(0, sp.total - sp.free), box2 = el('div', 'netspace'), bar = el('div', 'netbar'), fill = el('span');
       box2.appendChild(el('div', 'netcap', fmtCap(used) + ' / ' + fmtCap(sp.total)));
       fill.style.width = Math.min(100, Math.round(used / sp.total * 100)) + '%';
       bar.appendChild(fill); box2.appendChild(bar);
       box2.title = t('netFree', { free: fmtCap(sp.free) });
-      row.appendChild(box2);
+      side.appendChild(box2);
     }
-    var armed = netAsk === c.id;
-    var b2 = el('button', 'small icon-btn'), b3 = el('button', 'small icon-btn danger' + (armed ? ' armed' : ''));
-    b2.type = b3.type = 'button';
-    b2.appendChild(netIcon(NET_ICON.edit)); b3.appendChild(netIcon(NET_ICON.trash));
-    b2.title = b2.name = t('netEdit'); b3.title = armed ? t('netSure') : t('netDelete');
-    b2.setAttribute('aria-label', t('netEdit')); b3.setAttribute('aria-label', b3.title);
-    if (armed) b3.appendChild(el('span', null, t('netSure')));
-    b2.onclick = function () { netForm(c); };
-    b3.onclick = function () { netDelete(c); };
-    row.appendChild(b2); row.appendChild(b3);
-    box.appendChild(row);
-  });
+    var gear = el('button', 'small icon-btn netgear');
+    gear.type = 'button';
+    gear.appendChild(netIcon(NET_ICON.gear));
+    gear.title = t('netOptions');
+    gear.setAttribute('aria-label', t('netOptions'));
+    gear.setAttribute('aria-expanded', String(netMenu));
+    gear.onclick = function (ev) { ev.stopPropagation(); netMenu = !netMenu; netAsk = null; renderNet(); };
+    side.appendChild(gear);
+    if (netMenu) {
+      var menu = el('div', 'netmenu'), armed = netAsk === cur.id;
+      var e1 = el('button', 'small'), e2 = el('button', 'small danger' + (armed ? ' armed' : ''));
+      e1.type = e2.type = 'button';
+      e1.appendChild(netIcon(NET_ICON.edit)); e1.appendChild(el('span', null, t('netEdit')));
+      e2.appendChild(netIcon(NET_ICON.trash)); e2.appendChild(el('span', null, armed ? t('netSure') : t('netDelete')));
+      e1.onclick = function () { netMenu = false; netForm(cur); };
+      e2.onclick = function (ev) { ev.stopPropagation(); if (netAsk === cur.id) netMenu = false; netDelete(cur); };
+      menu.appendChild(e1); menu.appendChild(e2);
+      side.appendChild(menu);
+    }
+  }
   $('netnone').hidden = shares.length > 0;
   $('netform').hidden = netEditId === null;
   $('netbrowse').hidden = !netBr;
