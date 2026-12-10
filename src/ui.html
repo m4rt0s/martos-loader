@@ -1010,6 +1010,7 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .idk-bar span { display: block; height: 100%; background: var(--accent); border-radius: 0.25rem; }
 .instdock.fail .idk-bar span { background: var(--danger); }
 .instdock.ok .idk-bar span { background: var(--ok); }
+.instdock.cancel .idk-bar span { background: var(--muted); }
 .idk-sub { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .netbtns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
@@ -6238,19 +6239,21 @@ function instRows(box, views, cls, onclick) {
   var list = driveButtons('install'), back = list.filter(function (b) { return b.getAttribute('data-id') === had; })[0] || list[0];
   if (back) back.focus(); else focusRail();
 }
-var dockDone = null, dockLast = null, dockTimer = null;
+var dockDone = null, dockLast = null, dockPct = 0, dockTimer = null;
 // The install box pinned bottom right, on every screen: the running job, then its result for a few seconds.
 function renderDock() {
   var v = inst || {}, c = v.current, q = instQueue(), box = $('instdock');
   if (c) {
     dockLast = c;
+    dockPct = instPercent();
     dockDone = null;
   } else if (dockLast) {
     var out = instResults()[dockLast.id];
     if (out) {
-      dockDone = { name: dockLast.name || dockLast.title_id || dockLast.id, fail: instFailed(out), text: instFailed(out) ? out : t('idkDone'), until: Date.now() + 8000 };
+      var cancelled = out === 'cancelled';
+      dockDone = { name: dockLast.name || dockLast.title_id || dockLast.id, fail: instFailed(out), cancelled: cancelled, text: instFailed(out) ? out : cancelled ? t('iCancelled') : t('idkDone'), until: Date.now() + (cancelled ? 3000 : 8000) };
       clearTimeout(dockTimer);
-      dockTimer = setTimeout(renderDock, 8100);
+      dockTimer = setTimeout(renderDock, cancelled ? 3100 : 8100);
     }
     dockLast = null;
   }
@@ -6268,10 +6271,10 @@ function renderDock() {
     setText($('idk-phase'), t(c.error ? 'phFailed' : PHASES[c.phase] || 'phWait'));
     setText($('idk-extra'), c.error || [c.total_bytes ? gb(c.done_bytes) + ' / ' + gb(c.total_bytes) : '', q.length ? t('idkQueued', { n: q.length }) : ''].filter(Boolean).join(' · '));
   } else {
-    box.className = 'instdock ' + (dockDone.fail ? 'fail' : 'ok');
+    box.className = 'instdock ' + (dockDone.fail ? 'fail' : dockDone.cancelled ? 'cancel' : 'ok');
     setText($('idk-name'), dockDone.name);
-    setText($('idk-pct'), dockDone.fail ? '' : '100%');
-    $('idk-fill').style.width = '100%';
+    setText($('idk-pct'), dockDone.fail || dockDone.cancelled ? '' : '100%');
+    $('idk-fill').style.width = dockDone.cancelled ? dockPct + '%' : '100%';
     setText($('idk-phase'), dockDone.fail ? t('phFailed') : dockDone.text);
     setText($('idk-extra'), dockDone.fail ? dockDone.text : '');
   }
