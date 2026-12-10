@@ -1412,3 +1412,6 @@ The visible name is "Martos Loader" (home tile `titleName`, web UI, notification
 ## Console restyle
 
 Default scheme is now `console` (blue-black ground, PlayStation-blue accent, white focus), the PS5 home screen as the model: floating rail with pill items, pill chips and search, game tiles as bare rounded covers with the name below and a white halo ring plus lift on focus/hover, 20-28px panel radii. The `.card:after` pseudo draws the halo, because the tile no longer clips. The restyle block is last in the stylesheet ("Console restyle"); the other schemes keep their palettes and get the same shapes. `ui_scheme` accepts `console` and defaults to it; existing configs keep their stored scheme until changed in Settings > Appearance.
+
+Install > Network lists the saved shares as tabs (the open one filled), with `Add a share` after them and, at the end of the line, the open share's space meter and an options gear (Edit, Delete with a second press to confirm).
+
