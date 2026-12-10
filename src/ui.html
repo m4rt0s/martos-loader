@@ -646,7 +646,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   overflow-y: auto; -webkit-overflow-scrolling: touch;
 }
 main { padding: var(--space-5) var(--gutter) var(--space-7); }
-/* ---------- Side rail: logo + collapse, screens, then Stop and GitHub at the bottom ---------- */
+/* ---------- Side rail: logo + collapse, screens, then Stop at the bottom ---------- */
 .rail {
   -webkit-box-flex: 0; flex: none; width: var(--rail-w); height: auto; margin: var(--space-3) 0 var(--space-3) var(--space-3); border-radius: var(--radius-lg);
   display: -webkit-box; display: flex; -webkit-box-orient: vertical; flex-direction: column;
@@ -1390,10 +1390,6 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
       <span class="stop-label rail-label" data-i18n="stop">Stop</span>
     </button>
-    <a class="gh-link button rail-item" href="https://github.com/quer3q/kraken-mount" title="Martos Loader on GitHub" data-i18n-title="github">
-      <svg class="icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.01 8.01 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.36-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A8 8 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
-      <span class="rail-label">GitHub</span>
-    </a>
   </div>
 </nav>
 
@@ -7695,7 +7691,7 @@ function moveInDrives(t, key, id) {
   } else if (list[i + (key === 'ArrowUp' ? -1 : 1)]) list[i + (key === 'ArrowUp' ? -1 : 1)].focus();
   else if (key === 'ArrowUp' && bannerButtons().length) bannerButtons()[0].focus();
 }
-// The side rail, top to bottom: collapse button, screens, then Stop and GitHub. Up/Down walk it,
+// The side rail, top to bottom: collapse button, screens, then Stop. Up/Down walk it,
 // Right enters the selected screen's content. On a phone the rail is a bottom bar: Left/Right walk it.
 function railItems() {
   return Array.prototype.slice.call(document.querySelectorAll('#railtoggle, .rail .nav .seg-opt, .rail .top-actions button, .rail .top-actions a'))
