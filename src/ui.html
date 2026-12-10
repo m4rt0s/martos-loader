@@ -1138,7 +1138,10 @@ button.swatch[aria-checked="true"] { border-color: transparent; box-shadow: none
 .card .status-pill, .card .running-pill { top: var(--space-1); right: var(--space-1); padding: 0.05rem 0.35rem; font-size: 0.68rem; letter-spacing: 0.04em; max-width: calc(100% - 4.5rem); }
 .card .running-pill, .card.img .running-pill { top: 1.55rem; }
 .card .status-pill[hidden] + .running-pill, .card.img .status-pill[hidden] + .running-pill { top: var(--space-1); }
-.card .running-pill:before, .card .status-pill.s-duplicate:before { width: 0.35rem; height: 0.35rem; margin-right: 0.25rem; }
+.card .running-pill .neticon { display: block; width: 0.85rem; height: 0.85rem; color: var(--label-ok); fill: currentColor; stroke: none; }
+.card .running-pill { padding: 0.15rem 0.3rem; line-height: 0; }
+.card .running-pill:before { display: none; }
+.card .status-pill.s-duplicate:before { width: 0.35rem; height: 0.35rem; margin-right: 0.25rem; }
 /* Installed games: a second badge (Retail) under the source badge. */
 .badge.b2 { top: calc(var(--space-2) + 1.85rem); }
 .badge.inst { color: var(--label-ok); }
@@ -2904,7 +2907,7 @@ var MSG = {
     eject: 'Desmontar', ejecting: 'Desmontando...', ejectAria: 'Desmontar {drive}', ejectTitle: '¿Desmontar {drive}?',
     ejectText: 'Mantén la unidad conectada hasta que termine. Sus juegos saldrán de la biblioteca.', ejected: '{drive} se desmontó. Ya puedes desconectar la unidad.', ejectFailed: 'No se pudo desmontar {drive}: {reason}',
     stPending: 'Pendiente', stChecking: 'Comprobando', stBuilding: 'Creando', stReady: 'Listo',
-    stError: 'Error', stDuplicate: 'Duplicado', running: 'En curso',
+    stError: 'Error', stDuplicate: 'Duplicado', running: 'En ejecución',
     statusRunning: '{status} · en curso',
     cardAria: '{name}, {type}, {status}', cardAriaRunning: '{name}, {type}, {status}, en curso',
     noGames: 'No se encontraron juegos.', noGamesType: 'No hay juegos de este tipo.',
@@ -6604,6 +6607,9 @@ function makeCard(id) {
   info.appendChild(sub);
   button.appendChild(info);
   var status = el('span', 'status-pill'), running = el('span', 'running-pill');
+  // A play symbol; the text is its tooltip and its label for screen readers.
+  running.appendChild(netIcon(['M8 5v14l11-7z']));
+  running.setAttribute('role', 'img');
   button.appendChild(status);
   button.appendChild(running);
   return { el: button, cover: cover, name: name, sub: sub, status: status, running: running };
@@ -6622,7 +6628,8 @@ function updateCard(c, g) {
   c.status.hidden = status === 'ready' && !pill;
   c.status.className = 'status-pill s-' + (pill ? pill.cls : status);
   setText(c.status, pill ? pill.text : label);
-  setText(c.running, t('running'));
+  c.running.title = t('running');
+  c.running.setAttribute('aria-label', t('running'));
   c.running.hidden = !isRunning(g);
   updateCover(c.cover, g);
 }
