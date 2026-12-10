@@ -1020,7 +1020,7 @@ fn mount_locked(title_id: &str, src: &str, backport: Option<&Path>, same: bool) 
 /// (shape from dump-forge tile.rs). Only sce_sys, as dump-forge does.
 const TILE_ID: &str = "KRKN00001";
 /// "pending" while not yet registered, else the param.json hash of the last successful registration.
-const TILE_MARKER: &str = "/data/krakenmount/tile.ok";
+const TILE_MARKER: &str = "/data/martosloader/tile.ok";
 /// FW 12+ (no TitleDir): the param.json hash of a tile staged in /user/app, waiting for the scan
 /// pass's `install_all` (InstallAll registers it with every other /user/app folder).
 static TILE_STAGED: Mutex<Option<String>> = Mutex::new(None);
@@ -1083,7 +1083,7 @@ fn tile_in_app_db() -> Option<bool> {
 }
 
 /// Registers the tile when tile.ok lacks the current param.json hash, a file changed, or app.db
-/// has no row for it (a wiped /data/krakenmount, or the system dropped it).
+/// has no row for it (a wiped /data/martosloader, or the system dropped it).
 fn ensure_tile(port: u16) -> io::Result<String> {
     let app_dir = Path::new(APP_BASE).join(TILE_ID);
     let marker = fs::read_to_string(TILE_MARKER).ok().map(|s| s.trim().to_string());

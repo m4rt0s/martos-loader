@@ -24,7 +24,7 @@ into `zstd` or `LZ4` asset packs) and `exfat`, `ffpkg`, `ffpfs` and `ffpfsc` ima
 - **Load it**: download `kraken-mount.elf` from [Releases](https://github.com/quer3q/kraken-mount/releases)
   and send it to elfldr's port 9021 (`nc -w 3 <ps5-ip> 9021 < kraken-mount.elf`) or load it with
   payload-manager. The ELF you send saves a slim copy of itself and its bundled files under
-  `/data/krakenmount/`, starts that copy and exits, so the copy that keeps running is the one the tile
+  `/data/martosloader/`, starts that copy and exits, so the copy that keeps running is the one the tile
   starts. ShadowMount+ must not be running; Kraken Mount waits until it stops. Kraken Mount starts
   without kstuff, but fake-signed games need kstuff to start, and Kraken Mount shows a notification when one
   fails to start without it.
@@ -51,7 +51,7 @@ The screens are Library, Install, Backports, Storage, Hidden, Files, Fan and Set
 games hidden through the `exclude` setting, with **Unhide**. The Files screen browses the console's folders and makes folders, renames, copies, moves, unpacks and deletes, with refusals for system and mounted paths. Settings > Scan rules browses the scan folders: a switch before each name keeps a folder or file out of the scan or brings it back, even inside an excluded folder (the `include` setting), and a folder can be added as a scan path or a scan path removed.
 
 When a game crashes, its game sheet shows the last crash and a **Report** button that builds an issue
-report. Crashes are kept in `/data/krakenmount/crashes.json`.
+report. Crashes are kept in `/data/martosloader/crashes.json`.
 
 ## Installing to the console
 
@@ -81,7 +81,7 @@ The Backports screen lists these folders with **Delete**.
 ## ampr-emu-ng
 
 [ampr-emu-ng](https://github.com/quer3q/ampr-emu-ng) comes bundled, and Kraken Mount installs it into
-`/data/krakenmount/ampr/` at start. To run another build, put its `libSceAmpr.sprx` there; it stays until
+`/data/martosloader/ampr/` at start. To run another build, put its `libSceAmpr.sprx` there; it stays until
 you delete it.
 
 A game installed on the console uses ampr-emu-ng only with the `ampr_installed` setting, which is off by
@@ -117,8 +117,8 @@ new copy takes over. Close the running game first.
 
 ## Files
 
-Kraken Mount keeps game caches in `/data/krakenmount/caches/<TITLE_ID>`, its settings in
-`/data/krakenmount/config.toml` and its log in `/data/krakenmount/kraken.log`.
+Kraken Mount keeps game caches in `/data/martosloader/caches/<TITLE_ID>`, its settings in
+`/data/martosloader/config.toml` and its log in `/data/martosloader/martosloader.log`.
 
 ## Build
 

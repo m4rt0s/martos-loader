@@ -53,7 +53,7 @@ version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head 
 [[ -n "$version" ]]
 sed "s/__VERSION__/$version/g" src/ui.html | gzip -9n > "$out/ui.html.gz"
 export KRAKEN_UI_GZ="/work/$out/ui.html.gz"
-# Stage 1 is the copy the tile starts (/data/krakenmount/kraken-mount.elf) and the one that keeps
+# Stage 1 is the copy the tile starts (/data/martosloader/martosloader.elf) and the one that keeps
 # running; stage 2, the ELF you push, embeds it and the assets (vendor/, icon0.png), saves them and
 # hands over to it (as Dump Forge's self copy).
 build --features ui-gz

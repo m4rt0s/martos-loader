@@ -3,9 +3,9 @@
 use std::ffi::CString;
 use std::io::{self, Write};
 
-pub const LOG_PATH: &str = "/data/krakenmount/kraken.log";
+pub const LOG_PATH: &str = "/data/martosloader/martosloader.log";
 
-/// Prints a line to stdout and appends it to /data/krakenmount/kraken.log.
+/// Prints a line to stdout and appends it to /data/martosloader/martosloader.log.
 #[macro_export]
 macro_rules! log {
     ($($arg:tt)*) => {
@@ -126,7 +126,7 @@ extern "C" {
 }
 
 /// The toast's icon (the tile's), where the notification overlay can read it.
-const TOAST_ICON: &str = "/user/data/krakenmount/notify-icon.png";
+const TOAST_ICON: &str = "/user/data/martosloader/notify-icon.png";
 
 extern "C" {
     fn sceNotificationSend(user_id: i32, logged_in: bool, payload: *const std::ffi::c_char) -> i32;
@@ -140,7 +140,7 @@ fn toast_icon() -> bool {
         return true;
     }
     let tmp = format!("{TOAST_ICON}.{}.tmp", std::process::id());
-    let ok = std::fs::create_dir_all("/user/data/krakenmount").is_ok()
+    let ok = std::fs::create_dir_all("/user/data/martosloader").is_ok()
         && std::fs::write(&tmp, &icon).is_ok()
         && std::fs::rename(&tmp, TOAST_ICON).is_ok();
     if !ok {

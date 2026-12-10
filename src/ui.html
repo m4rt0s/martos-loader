@@ -1402,7 +1402,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 <div class="banners">
   <div class="banner" id="offline" role="status">Offline: payload not running. Retrying.</div>
   <div class="banner warn" id="lowspace" role="status"></div>
-  <div class="banner warn" id="noampr" role="status" data-i18n="noAmpr" data-args="file=libSceAmpr.sprx;dir=/data/krakenmount/ampr/" data-wrap="file=b">ampr-emu-ng is missing: put <b>libSceAmpr.sprx</b> into /data/krakenmount/ampr/. FPKG games cannot run without it.</div>
+  <div class="banner warn" id="noampr" role="status" data-i18n="noAmpr" data-args="file=libSceAmpr.sprx;dir=/data/martosloader/ampr/" data-wrap="file=b">ampr-emu-ng is missing: put <b>libSceAmpr.sprx</b> into /data/martosloader/ampr/. FPKG games cannot run without it.</div>
   <div class="banner warn" id="paused" role="status"></div>
   <div class="banner warn" id="waiting" role="status"></div>
   <div class="banner warn" id="scanoff" role="status"></div>
@@ -1754,7 +1754,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
   </section>
   <section class="group" aria-labelledby="g-emu">
     <h3 id="g-emu" data-i18n="gEmu">Emulators</h3>
-    <div class="banner warn" id="snoampr" data-i18n="sNoAmpr" data-args="file=libSceAmpr.sprx;dir=/data/krakenmount/ampr/">ampr-emu-ng (libSceAmpr.sprx) is not in /data/krakenmount/ampr/.</div>
+    <div class="banner warn" id="snoampr" data-i18n="sNoAmpr" data-args="file=libSceAmpr.sprx;dir=/data/martosloader/ampr/">ampr-emu-ng (libSceAmpr.sprx) is not in /data/martosloader/ampr/.</div>
     <label class="row"><span class="lbl" data-i18n="addEmulators">Add the bundled DLC (dlc_emu) and PlayGo (pgo_stub) emulators when a game needs them and has none</span><input type="checkbox" id="f_add_emulators"></label>
     <label class="row"><span class="lbl" data-i18n="injectAmpr">Inject ampr-emu-ng into folder games' fakelib (pkg games always get it)</span><input type="checkbox" id="f_inject_ampr"></label>
     <label class="row"><span><span class="lbl" data-i18n="amprInstalled">Use ampr-emu-ng for installed games</span>
@@ -4725,7 +4725,7 @@ var state = null, cardsById = {}, filter = 'all', query = '', driveFilter = '', 
 var confirmFn = null, confirmOpener = null, timer = null, queued = false, pollReq = 0;
 var logOpen = false, settingsLoaded = false, sizesRequest = 0, modalActionError = '';
 var PS = /PlayStation (?:4|5)\b/i.test(navigator.userAgent || '');
-var ELF = 'http://127.0.0.1:9021/data/krakenmount/kraken-mount.elf';
+var ELF = 'http://127.0.0.1:9021/data/martosloader/martosloader.elf';
 var LOOPBACK = (location.hostname === '127.0.0.1' || location.hostname === 'localhost') && location.port === '8097';
 var stopped = false, launchTried = false;
 var KINDS = [
@@ -6725,7 +6725,7 @@ function renderModal() {
   if (g.ampr) rows.push([t('fAmpr'), t('ampr_' + g.ampr), 'wide']);
   if (!dup) rows.push([t('fCacheSize'), fmtSize(g.cache_size)], [t('fCacheBuilt'), fmtTime(g.cache_built)]);
   rows.push([t('fPath'), g.image || g.path || '—', 'mono']);
-  if (!dup) rows.push([t('fCachePath'), (state.cache && state.cache.path ? state.cache.path : '/data/krakenmount/caches') + '/' + g.title_id, 'mono']);
+  if (!dup) rows.push([t('fCachePath'), (state.cache && state.cache.path ? state.cache.path : '/data/martosloader/caches') + '/' + g.title_id, 'mono']);
   // Kraken sources of an installed title are listed under it (the installed copy wins).
   if (installed) allGames().forEach(function (d) {
     if (d.title_id === g.title_id && d.status === 'duplicate') rows.push([t('fAlsoFound'), d.path + ' ' + t('alsoFoundWhy'), 'wide']);
@@ -7348,7 +7348,7 @@ function bootSettings() {
 }
 function renderSettingsInfo() {
   var c = (state && state.cache) || {};
-  setText($('scache'), t('cacheInfo', { size: fmtSize(c.size), path: c.path || '/data/krakenmount/caches', free: gb(c.free) }));
+  setText($('scache'), t('cacheInfo', { size: fmtSize(c.size), path: c.path || '/data/martosloader/caches', free: gb(c.free) }));
 }
 var amprInfo = null, amprBusy = false;
 var AMPR_KINDS = { bundled: 'amprBundled', downloaded: 'amprDownloaded', hand: 'amprHand', missing: 'amprMissing' };
@@ -7382,7 +7382,7 @@ async function runAmprUpdate() {
 }
 $('amprupdate').onclick = function () {
   if (amprInfo && amprInfo.kind === 'hand')
-    ask(t('amprReplaceTitle'), t('amprReplaceText', { backup: '/data/krakenmount/libSceAmpr.sprx.hand' }),
+    ask(t('amprReplaceTitle'), t('amprReplaceText', { backup: '/data/martosloader/libSceAmpr.sprx.hand' }),
       t('amprReplaceYes'), runAmprUpdate);
   else runAmprUpdate();
 };

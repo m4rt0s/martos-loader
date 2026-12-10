@@ -1,6 +1,6 @@
 //! Game images (DESIGN.md "Images"): port of SMP sm_image.c / sm_mount_device.c, LVD backend only.
 //! `.exfat`, `.ffpkg` (UFS), `.ffpfs` (PFS), `.ffpfsc` (PFS container holding one more image). Attached via /dev/lvdctl,
-//! mounted read-only on /mnt/krakenmount/<name>; /data/krakenmount/images/<name> records `<unit>\n<image path>` so a later
+//! mounted read-only on /mnt/martosloader/<name>; /data/martosloader/images/<name> records `<unit>\n<image path>` so a later
 //! payload copy can reuse or release it. The scan `probe`s first: an image without a game is never attached.
 mod probe;
 
@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const MOUNT_BASE: &str = "/mnt/krakenmount";
-const STATE_DIR: &str = "/data/krakenmount/images";
+pub const MOUNT_BASE: &str = "/mnt/martosloader";
+const STATE_DIR: &str = "/data/martosloader/images";
 /// Mount names of `.ffpfsc` containers start with this: an image file inside one of them gets
 /// SMP's nested inner profile.
 const PFSC_PREFIX: &str = "pfsc_";
@@ -119,7 +119,7 @@ fn fnv1a32(s: &[u8]) -> u32 {
     s.iter().fold(0x811c_9dc5u32, |h, &b| (h ^ b as u32).wrapping_mul(0x0100_0193))
 }
 
-/// /mnt/krakenmount/[pfsc_]<stem>_<hash>. ponytail: the stem is cut to 27 ASCII alnum/-/_
+/// /mnt/martosloader/[pfsc_]<stem>_<hash>. ponytail: the stem is cut to 27 ASCII alnum/-/_
 /// characters so the path fits statfs f_mntonname (88 bytes); the hash of the full path keeps it unique.
 pub fn mount_point(image: &Path) -> PathBuf {
     let stem: String = image.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()

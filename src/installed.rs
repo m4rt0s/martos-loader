@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// One empty file per title whose base install we handed to the installer, removed only on success.
-pub const MARKERS: &str = "/data/krakenmount/installing";
+pub const MARKERS: &str = "/data/martosloader/installing";
 /// Kraken Mount's own home-screen tile (register.rs TILE_ID): never a game.
 const TILE_ID: &str = "KRKN00001";
 
