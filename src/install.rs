@@ -495,6 +495,20 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
 }
 
 /// Cancels the running install; false when none runs.
+/// Takes a queued (not yet running) job out of the queue; its result becomes "cancelled". False when `id` is not queued.
+pub fn cancel_queued(id: &str) -> bool {
+    let (mut j, _) = jobs();
+    let before = j.queue.len();
+    j.queue.retain(|e| e.job.id != id);
+    let gone = j.queue.len() < before;
+    if gone {
+        log!("install: {id} removed from the queue");
+        j.results.retain(|(r, _)| r != id);
+        j.results.push((id.to_string(), "cancelled".into()));
+    }
+    gone
+}
+
 pub fn cancel() -> bool {
     let (j, _) = jobs();
     let Some(cur) = &j.current else { return false };

@@ -1222,6 +1222,13 @@ html.rail-collapsed .rail-pct { position: absolute; right: 0; bottom: 0.1rem; ma
 .ijob-nums { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: var(--ink-2); font-size: 1.1rem; }
 .iqueue { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: 1.1rem; }
 .ilbl { color: var(--muted); }
+.iqueue { display: block; }
+.iqrows { margin-top: var(--space-2); }
+.iqrow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
+.iqrow:first-child { border-top: 0; }
+.iqname { display: flex; flex-direction: column; min-width: 0; }
+.iqname b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.iqname span { color: var(--muted); font-size: 0.95rem; }
 .ihint { margin: 0 0 var(--space-2); }
 #pdempty { padding-bottom: var(--space-4); }
 #pdlist:empty, #keptlist:empty, #imsg:empty { display: none; }
@@ -1617,7 +1624,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
       </div>
       <div class="meter ibar"><i id="ibarfill"></i></div>
       <div class="ijob-nums"><span id="ibytes"></span><span id="ipct"></span></div>
-      <div class="iqueue" id="iqueue" hidden><span class="ilbl" data-i18n="upNext">Up next</span><span id="iqlist"></span></div>
+      <div class="iqueue" id="iqueue" hidden><span class="ilbl" data-i18n="upNext">Up next</span><div class="iqrows" id="iqlist"></div></div>
     </section>
     <section class="group" aria-labelledby="g-iopt">
       <h3 id="g-iopt" data-i18n="gAfter">After install</h3>
@@ -2164,6 +2171,7 @@ var MSG = {
     sizesNone: 'Sizes unavailable', sizesLoading: 'Loading sizes...',
     // Dialogs
     cancel: 'Cancel',
+    iRemove: 'Remove',
     igTitle: 'A game is running', igText: '{name} is open. Installing now can make it stutter or lag. Or wait: the install starts by itself when you close the game.', igNow: 'Install now', igWait: 'Wait until it closes',
     rebuildTitle: 'Rebuild the cache of {name}?',
     rebuildText: 'The cache will be built again. The game is unavailable until it finishes.',
@@ -3124,6 +3132,7 @@ var MSG = {
     szPart: '{part} {size}', szNa: '{part} n/d', szTotal: 'Total {size}',
     sizesNone: 'Tamaños no disponibles', sizesLoading: 'Cargando tamaños...',
     cancel: 'Cancelar',
+    iRemove: 'Quitar',
     igTitle: 'Hay un juego en ejecución', igText: '{name} está abierto. Instalar ahora puede provocar tirones o lag en el juego. O espera: la instalación empieza sola cuando lo cierres.', igNow: 'Instalar ahora', igWait: 'Esperar a que se cierre',
     rebuildTitle: '¿Recrear la caché de {name}?',
     rebuildText: 'La caché se creará de nuevo. El juego no estará disponible hasta que termine.',
@@ -6295,6 +6304,30 @@ function renderDock() {
   }
 }
 $('instdock').onclick = function () { itab = 'run'; setView('install'); renderInstall(); };
+// The queued installs, each with a button that takes it out of the queue. Rebuilt only when the list changes.
+var iqSig = '';
+function renderQueue(q) {
+  var sig = JSON.stringify([lang, q.map(function (x) { return [x.id, x.name, x.kind, x.total_bytes]; })]);
+  if (sig === iqSig) return;
+  iqSig = sig;
+  var had = document.activeElement && $('iqlist').contains(document.activeElement);
+  var box = $('iqlist');
+  box.textContent = '';
+  q.forEach(function (x) {
+    var row = el('div', 'iqrow'), main = el('div', 'iqname'), b = el('button', 'small danger');
+    main.appendChild(el('b', null, instName(x)));
+    var sub = [x.title_id, x.total_bytes ? fmtSize(x.total_bytes) : ''].filter(Boolean).join(' · ');
+    if (sub) main.appendChild(el('span', null, sub));
+    b.type = 'button';
+    b.textContent = t('iRemove');
+    b.title = b.name = t('iRemove') + ' ' + instName(x);
+    b.setAttribute('aria-label', b.title);
+    b.onclick = function () { b.disabled = true; instPost('/api/install/cancel', x.id); };
+    row.appendChild(main); row.appendChild(b);
+    box.appendChild(row);
+  });
+  if (had) { var first = box.querySelector('button'); if (first) first.focus(); else focusRail(); }
+}
 function renderInstall() {
   renderInstallTab();
   renderDock();
@@ -6311,7 +6344,7 @@ function renderInstall() {
     setText($('ipct'), c.error ? '' : p + '%');
   }
   $('iqueue').hidden = !q.length;
-  setText($('iqlist'), q.map(instName).join(', '));
+  renderQueue(q);
   var pd = (Array.isArray(v.installable) ? v.installable : []).map(function (r) {
     var st = instState(r.id), out = res[r.id], needs = r.kind === 'patch' && !tidInstalled(r.title_id);
     return { id: r.id, name: r.name || r.title_id, sub: [r.title_id, r.version, driveLabel(r.drive)].filter(Boolean).join(' · '),
