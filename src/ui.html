@@ -1441,6 +1441,15 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .instdock { border-radius: 22px; }
 @media (max-width: 699px) { .group { padding: 0 var(--space-3); } #netlib { padding: 0 var(--space-3); } }
 #netlib .nlbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.nlbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
+.nlbar .nethead { flex: none; margin: 0; }
+.nlbar .nltools { flex: 1 1 36rem; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; margin: 0; }
+.nlbar .nltools .search { flex: 1 1 12rem; width: auto; min-width: 10rem; }
+.nlbar .nltools .chips { flex: none; }
+.nlbar .nltools .netbtns { flex: none; margin-left: auto; }
+/* The space meter: a visible track with a filled part. */
+.netbar { height: 0.6rem; border-radius: 999px; background: var(--line); }
+.netbar span { border-radius: 999px; }
 /* A share is one soft row: icon and name, space meter, then edit/delete; the open one shows a blue name and dot, not a second pill. */
 .bprow.netshare { background: var(--surface-2); border-top: 0; border-radius: var(--radius-lg); padding: var(--space-2) var(--space-3); margin: var(--space-3) 0; }
 .bprow.netshare:first-child { margin-top: var(--space-3); }
@@ -1609,8 +1618,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <section class="group" id="netlib" aria-labelledby="nl-title" hidden>
       <div class="nlbar">
       <div class="nethead"><div class="netcrumbs"><b id="nl-title"></b><span class="sep" id="nl-state"></span></div>
-        <div class="netbtns"><button class="small" type="button" id="nl-folders" data-i18n="netFolders">Folders</button>
-          <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div></div>
+      </div>
       <div class="fltools nltools">
         <input class="search" id="nl-q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search" data-i18n-aria="search">
         <label class="nlsortbox"><span data-i18n="netSort">Sort</span>
@@ -1620,6 +1628,8 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
           <option value="small" data-i18n="nsrtSmall">Smallest first</option><option value="todo" data-i18n="nsrtTodo">Not installed first</option></select>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
         <div class="chips"><button class="seg-opt" type="button" id="nl-missing" aria-pressed="false" data-i18n="netMissing">Only what is missing</button></div>
+        <div class="netbtns"><button class="small" type="button" id="nl-folders" data-i18n="netFolders">Folders</button>
+          <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div>
       </div>
       </div>
       <div class="grid nlgrid" id="nl-grid"></div>
