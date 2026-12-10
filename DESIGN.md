@@ -1424,3 +1424,5 @@ The rail has Library, Install, Files, Fan and Settings. Storage, Backports and H
 
 Library tiles show `TITLE_ID - size` and, below, `v<version>`, like the network library (the size is hidden when unknown).
 
+Banners are soft rounded cards with a status dot (amber `!` for warnings, blue `i` for notices, red `!` for errors) and a thin tinted border.
+
