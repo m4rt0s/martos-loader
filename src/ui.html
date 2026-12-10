@@ -6307,7 +6307,7 @@ async function loadSpace(c) {
   renderNet();
 }
 var nl = null, nlTimer = null, nlSig = '', nsGame = null, nsOpener = null, nsSig = '';
-var nlSort = 'name';
+var nlSort = 'new';
 var NL_KIND = ['base', 'patch', 'dlc'];
 function nlCall(id) { return netCall('/api/netlib/' + encodeURIComponent(id)); }
 async function netLibOpen(c) {
@@ -6478,6 +6478,7 @@ function renderNetSheet() {
 $('nl-scan').onclick = netLibScan;
 $('nl-folders').onclick = function () { if (nl) netOpen(nl.c, ''); };
 $('nl-q').oninput = function () { if (nl) { nl.q = this.value; renderNetLib(); } };
+$('nl-sort').value = nlSort;
 $('nl-sort').onchange = function () { nlSort = this.value; renderNetLib(); };
 $('nl-missing').onclick = function () { if (nl) { nl.missing = !nl.missing; renderNetLib(); } };
 $('ns-close').onclick = netSheetClose;
