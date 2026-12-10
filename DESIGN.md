@@ -790,6 +790,10 @@ the end), removed when the share is edited or deleted. A folder that fails to re
 next scan. `GET /api/netlib/<share id>` answers from the cache without touching the network. One game per (folder,
 title id): its base package gives the name and version; patches and DLC of the same title id are listed under it. The
 scan shares the share's one SMB session with browsing and installs, so it slows a running install's reads.
+Covers: for each title id of a folder without one, the scan reads `sce_sys/icon0.png` (CNT entry 0x1200,
+`scan::pkg_icon`, a PNG of at most 4 MiB) from the title's base package, else its patch, and writes it to
+`/data/krakenmount/netlib/<share id>/<TID>.png`; a package with no icon leaves an empty file (not read again), a read
+error leaves nothing (tried again by the next scan). A game's `cover` is true when a non-empty file exists.
 
 ## Crash report (`src/crash.rs`)
 When an app crashes, the console writes `/user/devlog/system/sce_coredumps.0/<TID>_<n>/` (also seen as
@@ -1320,9 +1324,10 @@ answers, and two copies would scan at once. The install fails and its marker mea
   (404 unknown); `POST /api/shares/browse`, body `{id, path}` -> `{path, entries: [{name, is_dir, size}]}` (502 with the
   SMB error). `path` is relative to the share's `dir`; a `.pkg` entry carries `job`, its install job id.
 - `GET /api/netlib/<share id>` -> `{state: "idle"|"scanning", done, total, current, error, scanned (epoch s|null), games:
-  [{id, folder, title_id, name, version, size, has_base, pkgs: [{file, path, size, kind: base|patch|dlc, version, name,
+  [{id, folder, title_id, name, version, size, has_base, cover, pkgs: [{file, path, size, kind: base|patch|dlc, version, name,
   content_id}]}]}` from the cache (404 unknown share); `POST /api/netlib/scan`, body `{id}` -> 204, 409 while it runs.
   A package's `path` is what `POST /api/install/net` takes.
+- `GET /api/netlib/<share id>/cover/<TID>` -> the extracted cover PNG (404 when the share or cover is missing).
 - `POST /api/install/net`, body `{id, path}` (a share id; the `.pkg`'s path relative to the share's `dir`) -> 204 once
   queued; 400 (not a package / unreadable), 409 (already queued) and the other `enqueue` refusals as `POST /api/install`.
 - `POST /api/install/cancel` -> 204; 404 when nothing runs (also once the job returned: its result is recorded and

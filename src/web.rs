@@ -1420,7 +1420,15 @@ fn post_install_net(body: &[u8]) -> Reply {
 }
 
 /// GET /api/netlib/<share id>: the cached library of a share (no network access).
-fn get_netlib(id: &str) -> Reply {
+fn get_netlib(rest: &str) -> Reply {
+    // <id>/cover/<TID>: the cover PNG extracted from the title's package.
+    if let Some((id, tid)) = rest.split_once("/cover/") {
+        if crate::shares::root_dir(id).is_err() {
+            return not_found();
+        }
+        return crate::netlib::cover(id, tid).map_or_else(not_found, |png| reply(200, "image/png", png));
+    }
+    let id = rest;
     // Only an id of a saved share: it names the cache file.
     if crate::shares::root_dir(id).is_err() {
         return reply(404, "text/plain", "unknown share");
