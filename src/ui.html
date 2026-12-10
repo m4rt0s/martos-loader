@@ -930,7 +930,11 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .netcap { font-size: 1rem; color: var(--ink-2); font-variant-numeric: tabular-nums; margin-bottom: 0.25rem; text-align: right; }
 .netbar { height: 0.45rem; border-radius: 0.25rem; background: var(--surface-2); overflow: hidden; }
 .netbar span { display: block; height: 100%; background: var(--accent); border-radius: 0.25rem; }
-.nlsort, .search.nlsort { width: auto; min-width: 12rem; padding-left: var(--space-3); background-image: none; }
+.nlsortbox { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: 1.1rem; }
+.nlsortbox select { -webkit-appearance: none; appearance: none; font: inherit; color: var(--ink); height: 2.7rem; min-width: 13rem; padding: 0 2.6rem 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--control); cursor: pointer; }
+.nlsortbox select:hover { background: var(--control-hover); }
+.nlsortbox select option { background: var(--surface); color: var(--ink); }
+.nlsortbox .icon { position: absolute; right: var(--space-2); width: 1.3rem; height: 1.3rem; pointer-events: none; color: var(--ink-2); }
 @media (max-width: 1100px) { .bprow.netshare { flex-wrap: wrap; padding-bottom: var(--space-2); } .netspace { width: 100%; order: 3; padding: 0 var(--space-3); } .netmain { flex-basis: 12rem; } }
 .bprow .netmain { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; }
 .netmain.sel { background: var(--accent-soft); }
@@ -1476,10 +1480,12 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
           <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div></div>
       <div class="fltools nltools">
         <input class="search" id="nl-q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search" data-i18n-aria="search">
-        <select class="search nlsort" id="nl-sort" data-i18n-aria="netSort">
+        <label class="nlsortbox"><span data-i18n="netSort">Sort</span>
+        <select class="nlsort" id="nl-sort" data-i18n-aria="netSort">
           <option value="name" data-i18n="nsrtName">Name</option><option value="new" data-i18n="nsrtNew">Newest first</option>
           <option value="old" data-i18n="nsrtOld">Oldest first</option><option value="big" data-i18n="nsrtBig">Largest first</option>
           <option value="small" data-i18n="nsrtSmall">Smallest first</option><option value="todo" data-i18n="nsrtTodo">Not installed first</option></select>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
         <div class="chips"><button class="seg-opt" type="button" id="nl-missing" aria-pressed="false" data-i18n="netMissing">Only what is missing</button></div>
       </div>
       <div class="grid nlgrid" id="nl-grid"></div>
