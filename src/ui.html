@@ -931,7 +931,11 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .icon-btn .neticon { width: 1.3rem; height: 1.3rem; }
 .netbtns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
-.nlgrid { padding-top: var(--space-1); }
+.settings.wide { max-width: none; }
+/* Bigger tiles on a share's library: the version fits under the title id. */
+.nlgrid { padding-top: var(--space-1); padding-bottom: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
+.nlgrid .card .info p { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
+.nlgrid .card .info h3 { font-size: 1.05rem; }
 .card .info p + p { margin-top: 0; }
 .nsgroup { margin: var(--space-5) 0 var(--space-1); font-size: 1.1rem; color: var(--muted); font-weight: 600; }
 .nsgroup:first-child { margin-top: 0; }
@@ -1393,7 +1397,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 </section>
 
 <section id="install" role="tabpanel" aria-labelledby="tab-install" hidden>
-  <div class="settings">
+  <div class="settings" id="install-box">
     <div class="settings-top"><h2 data-i18n="installTab">Install</h2></div>
     <p class="bphint" data-i18n="iHint">Installs a package with the console's own installer. Base games are installed from their game sheet in the Library; patches and DLC found in the scan folders are listed here.</p>
     <p class="msg err" id="imsg" role="alert"></p>
@@ -6319,6 +6323,7 @@ function nlCover(g) {
 }
 function renderNetLib() {
   var on = !!nl;
+  $('install-box').classList.toggle('wide', on);
   $('netlib').hidden = !on;
   if (!on) return;
   var d = nl.data, games = d ? nlGames() : [];
