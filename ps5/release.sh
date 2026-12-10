@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publish target/ps5/kraken-mount.elf as a GitHub release of the fork, with the payloads.json that
+# Publish target/ps5/martosloader.elf as a GitHub release of the fork, with the payloads.json that
 # Payload Manager reads as a repo: https://github.com/m4rt0s/martos-loader/releases/latest/download/payloads.json
 # Usage: ps5/release.sh   (tag = the Cargo version, no "v" so CI does not draft a second release;
 # bump Cargo.toml, run ./ps5/build.sh and commit first. The in-app updater reads this release too.)
@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 REPO=m4rt0s/martos-loader
 BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 TAG="$BASE"; VER="$BASE"
-ELF=target/ps5/kraken-mount.elf
+ELF=target/ps5/martosloader.elf
 OUT=target/ps5/release; mkdir -p "$OUT"
 cp "$ELF" "$OUT/martosloader.elf"
 SUM=$(shasum -a 256 "$OUT/martosloader.elf" | cut -d' ' -f1)
@@ -30,7 +30,7 @@ cat > "$OUT/payloads.json" <<J
       "checksum": "$SUM",
       "category": "Games",
       "author": "m4rt0s",
-      "description": "Browse a NAS over SMB, see a cover library and install PS5 packages. Fork of Kraken Mount.",
+      "description": "Browse a NAS over SMB, see a cover library and install PS5 packages. Fork of Martos Loader.",
       "source": "https://github.com/$REPO",
       "icon_key": "martosloader"
     }
@@ -43,6 +43,6 @@ if gh release view "$TAG" --repo $REPO >/dev/null 2>&1; then
   gh release upload "$TAG" $FILES --repo $REPO --clobber
 else
   gh release create "$TAG" $FILES --repo $REPO --target "$(git rev-parse HEAD)" \
-    --title "Martos Loader $VER" --notes "Fork of Kraken Mount with the SMB library and install tabs. sha256 $SUM"
+    --title "Martos Loader $VER" --notes "Fork of Martos Loader with the SMB library and install tabs. sha256 $SUM"
 fi
 echo "payloads.json: https://github.com/$REPO/releases/latest/download/payloads.json"

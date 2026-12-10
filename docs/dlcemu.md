@@ -2,11 +2,11 @@
 
 [dlc_emu](https://github.com/drakmor/dlc_emu) by drakmor replaces three system libraries:
 `libSceAppContent.sprx`, `libSceNpEntitlementAccess.sprx` and `libSceGameUpdate.sprx`. The game then
-sees the DLC listed in `/app0/dlc_emu.ini` as owned. Kraken Mount bundles release 0.3 (GPL-3.0).
+sees the DLC listed in `/app0/dlc_emu.ini` as owned. Martos Loader bundles release 0.3 (GPL-3.0).
 
-## When Kraken Mount adds it
+## When Martos Loader adds it
 
-When a cache is built, Kraken Mount looks for `dlc_emu.ini` (exactly this name, in lowercase) at
+When a cache is built, Martos Loader looks for `dlc_emu.ini` (exactly this name, in lowercase) at
 the game root or at the backport root. If it finds one, it copies each of the 3 files into the
 cache's `fakelib/` when the game (or the backport) ships no file of that name, so a copy the game
 brings wins. A known older dlc_emu release in the game (0.1a or 0.2) is upgraded to the bundled one
@@ -38,13 +38,13 @@ the upstream README and `dlc_emu.example.ini`.
 
 - Folder game: the root of the game folder, next to `eboot.bin`. That folder is `/app0`, so an edit
   applies at the next launch.
-- pkg game: the root of the pkg. Kraken Mount extracts it into the cache, which is the game's
+- pkg game: the root of the pkg. Martos Loader extracts it into the cache, which is the game's
   `/app0`: `/data/krakenmount/caches/<TID>/dlc_emu.ini`. You can edit that copy, but a Rebuild writes
   it again from the pkg, because the build extracted it. To keep a change, put `dlc_emu.ini` at the
   backport root instead (backport files are copied over pkg files) and Rebuild.
 - Installed game (installed on the console): its `/app0` is the console's install
   (`/system_ex/app/<TID>`) and cannot be edited. Put `dlc_emu.ini` at the game's backport root
-  instead: Kraken Mount adds the emulator and, at each launch, redirects the backport's files into
+  instead: Martos Loader adds the emulator and, at each launch, redirects the backport's files into
   the game's `/app0`, so dlc_emu reads that copy. An edit applies at the next launch. Without one,
   dlc_emu reads the `dlc_emu.ini` the installed game ships.
 

@@ -2,15 +2,11 @@
 
 # Martos Loader
 
-> **This is a fork of [Kraken Mount](https://github.com/quer3q/kraken-mount) by quer3q**, renamed and extended.
-> It keeps Kraken Mount's mounting, installer and fan control, and follows its releases (merged up to v0.4.5).
-> What this fork adds: a library and installer for `.pkg` files on **network shares (SMB)** such as a NAS, an
-> install progress dock, the ampr mode shown on each game sheet, a restyled web UI, and its own release feed.
+> **Based on [Kraken Mount](https://github.com/quer3q/kraken-mount) by quer3q.** Martos Loader started as a
+> fork of it and keeps its mounting, installer and fan control; it follows Kraken Mount's releases (merged up
+> to v0.4.5). What it adds: a library and installer for `.pkg` files on **network shares (SMB)** such as a NAS,
+> an install progress dock, the ampr mode on each game sheet, a restyled web UI and its own release feed.
 > Full credit for the original goes to quer3q and the people thanked below.
-
-Runs on a jailbroken PS5 and mounts games from the internal SSD, the M.2 drive and USB drives: each game gets
-its own home-screen tile without being installed. It reads debug FPKG (`.pkg`), game folders (plain, or packed
-into `zstd` or `LZ4` asset packs) and `exfat`, `ffpkg`, `ffpfs` and `ffpfsc` images.
 
 ## Features
 
@@ -132,12 +128,14 @@ Martos Loader keeps game caches in `/data/martosloader/caches/<TITLE_ID>`, its s
 
 ## Build
 
-The payload builds in Docker with `ps5/build.sh`; the output is `target/ps5/kraken-mount.elf` (the build keeps the upstream file name; `ps5/release.sh` publishes it as `martosloader.elf`).
+The payload builds in Docker with `ps5/build.sh`; the output is `target/ps5/martosloader.elf`.
 
 See [AGENTS.md](AGENTS.md) for the layout and the rules, and [DESIGN.md](DESIGN.md) for the paths, settings,
 cache rules and web API.
 
 ## Thanks
+
+Thanks to **[quer3q](https://github.com/quer3q)**, author of **[Kraken Mount](https://github.com/quer3q/kraken-mount)**, the project this one is based on.
 
 Big thanks to **[drakmor](https://github.com/drakmor)**, author of
 **[ShadowMountPlus](https://github.com/drakmor/ShadowMountPlus)**: home-screen registration, the fakelib

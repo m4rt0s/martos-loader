@@ -1,15 +1,15 @@
-Third-party notices for kraken-mount.elf
+Third-party notices for martosloader.elf
 
-Kraken Mount is GPL-3.0-or-later (LICENSE). The ELF also contains code under the licenses
+Martos Loader is GPL-3.0-or-later (LICENSE). The ELF also contains code under the licenses
 below, whose terms require these notices to accompany binary distributions.
 
 - ps5/shim/getpeereid.c, ps5/shim/lockf.c: BSD-2-Clause.
 - dlc_emu 0.3 by drakmor (vendor/dlc_emu: libSceAppContent.sprx,
   libSceNpEntitlementAccess.sprx, libSceGameUpdate.sprx), the released binaries, embedded and
-  written into game caches: GPL-3.0 (Kraken Mount's license, text in LICENSE).
+  written into game caches: GPL-3.0 (Martos Loader's license, text in LICENSE).
   Corresponding Source: https://github.com/drakmor/dlc_emu/tree/0.3
 - pgo_stub 0.6 by drakmor (vendor/pgo_stub: libScePlayGo.sprx), the released binary, embedded
-  and written into game caches: GPL-3.0 (Kraken Mount's license, text in LICENSE).
+  and written into game caches: GPL-3.0 (Martos Loader's license, text in LICENSE).
   Corresponding Source: https://github.com/drakmor/pgo_stub/tree/0.6
 - Rust crates linked into the payload (Cargo.lock), each used under its MIT option: aes, arrayvec,
   block-buffer, cfg-if, cipher, cmov, const-oid, cpubits, cpufeatures, crc32fast, crypto-common,
@@ -20,7 +20,7 @@ below, whose terms require these notices to accompany binary distributions.
 - Rust crates linked into the payload used under a license that requires no notice text:
   adler2 (0BSD option), blake3 (CC0-1.0 option), constant_time_eq (CC0-1.0 option).
 - ps5-dump-forge-pfs, ps5-dump-forge-patch, ps5upload-fpkg and ps5upload-pkg from PS5 Dump Forge
-  (src/image/probe.rs: the image readers): GPL-3.0-or-later (Kraken Mount's license, text in
+  (src/image/probe.rs: the image readers): GPL-3.0-or-later (Martos Loader's license, text in
   LICENSE). Corresponding Source:
   https://github.com/quer3q/ps5-dump-forge/tree/1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806
 - The Rust 1.100.1 standard library (core, alloc, std), built with -Z build-std: MIT OR

@@ -248,10 +248,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "kraken-mount"
+name = "martos-loader"
 version = "0.5.1"
 dependencies = [
- "kraken-mount-pkg",
+ "martos-loader-pkg",
  "libc",
  "ps5-dump-forge-pfs",
  "ps5upload-fpkg",
@@ -260,7 +260,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kraken-mount-pkg"
+name = "martos-loader-pkg"
 version = "0.1.0"
 
 [[package]]

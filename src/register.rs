@@ -238,7 +238,7 @@ fn layers(dst: &str) -> io::Result<Vec<Mnt>> {
     Ok(mount_table()?.into_iter().filter(|(on, _)| on == dst).map(|(_, m)| m).collect())
 }
 
-/// A layer Kraken Mount may take off /system_ex/app/<TID>: a nullfs or unionfs (SMP's controlled
+/// A layer Martos Loader may take off /system_ex/app/<TID>: a nullfs or unionfs (SMP's controlled
 /// top), never one of an installed copy (`.../user/app/...`, the system's own).
 pub(crate) fn controlled(fstype: &str, from: &str) -> bool {
     matches!(fstype, "nullfs" | "unionfs") && !from.contains("/user/app/")
@@ -255,8 +255,8 @@ fn removable_top(tid: &str, dst: &str) -> io::Result<Option<Mnt>> {
     };
     match top {
         Some(m) if !controlled(&m.fstype, &m.from) => {
-            log!("{tid}: {dst} top is a {} of {}, not Kraken Mount's; stack left alone", m.fstype, m.from);
-            Err(err(format!("{dst}: top is a {} of {}, not Kraken Mount's", m.fstype, m.from)))
+            log!("{tid}: {dst} top is a {} of {}, not Martos Loader's; stack left alone", m.fstype, m.from);
+            Err(err(format!("{dst}: top is a {} of {}, not Martos Loader's", m.fstype, m.from)))
         }
         t => Ok(t),
     }
@@ -759,7 +759,7 @@ static TITLE_IDS_GEN: AtomicU64 = AtomicU64::new(0);
 static QUERY_FAILED: AtomicBool = AtomicBool::new(false);
 static DB_READ_FAILED: AtomicBool = AtomicBool::new(false);
 
-/// Drops the cached title ids: called where Kraken Mount itself changes app.db's rows.
+/// Drops the cached title ids: called where Martos Loader itself changes app.db's rows.
 fn invalidate_title_ids() {
     let mut cache = TITLE_IDS.lock().unwrap_or_else(|e| e.into_inner());
     TITLE_IDS_GEN.fetch_add(1, Ordering::SeqCst);
@@ -996,7 +996,7 @@ fn mount_inner(title_id: &str, app0: &Path, backport: Option<&Path>, keep_active
 /// After release_all (Stop, shutdown) nothing is mounted again; checked under `lock_stacks`.
 fn refuse_stopping(title_id: &str) -> io::Result<()> {
     if crate::shutdown::stopping() {
-        return Err(err(format!("{title_id}: Kraken Mount is stopping or in rest mode; not mounted")));
+        return Err(err(format!("{title_id}: Martos Loader is stopping or in rest mode; not mounted")));
     }
     Ok(())
 }

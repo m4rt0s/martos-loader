@@ -107,7 +107,7 @@ pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
     });
     let c_url = CString::new(url).map_err(|_| io::Error::other(format!("bad url {url}")))?;
     unsafe {
-        let pool = handle("sceNetPoolCreate", url, sceNetPoolCreate(c"kraken-mount".as_ptr(), NET_POOL_SIZE, 0))?;
+        let pool = handle("sceNetPoolCreate", url, sceNetPoolCreate(c"martos-loader".as_ptr(), NET_POOL_SIZE, 0))?;
         let _pool = Guard(pool, sceNetPoolDestroy);
         let ssl = handle("sceSslInit", url, sceSslInit(SSL_POOL_SIZE))?;
         let _ssl = Guard(ssl, sceSslTerm);
@@ -124,7 +124,7 @@ pub fn https_get(url: &str, max: usize) -> io::Result<Vec<u8>> {
         // Blocking HTTP/1.1 avoids libhttp2's internal event-thread affinity (SMP).
         let http = handle("sceHttpInit", url, sceHttpInit(pool, ssl, HTTP_POOL_SIZE))?;
         let _http = Guard(http, sceHttpTerm);
-        let agent = concat!("kraken-mount/", env!("CARGO_PKG_VERSION"), "\0");
+        let agent = concat!("martos-loader/", env!("CARGO_PKG_VERSION"), "\0");
         let tmpl = sceHttpCreateTemplate(http, agent.as_ptr().cast(), HTTP_VERSION_1_1, 1);
         let tmpl = handle("sceHttpCreateTemplate", url, tmpl)?;
         let _tmpl = Guard(tmpl, sceHttpDeleteTemplate);

@@ -1,21 +1,21 @@
 [package]
-name = "kraken-mount"
+name = "martos-loader"
 version = "0.5.1"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
 [workspace]
-members = [".", "crates/kraken-mount-pkg"]
+members = [".", "crates/martos-loader-pkg"]
 
 [features]
-# Stage 2 of ps5/build.sh: embeds stage 1 (env KRAKEN_SELF_ELF) and the bundled assets, saves them and
+# Stage 2 of ps5/build.sh: embeds stage 1 (env MARTOS_SELF_ELF) and the bundled assets, saves them and
 # hands over to stage 1.
 self-copy = []
-# Both stages of ps5/build.sh: the page embedded gzipped (env KRAKEN_UI_GZ) and served so.
+# Both stages of ps5/build.sh: the page embedded gzipped (env MARTOS_UI_GZ) and served so.
 ui-gz = []
 
 [dependencies]
-kraken-mount-pkg = { path = "crates/kraken-mount-pkg" }
+martos-loader-pkg = { path = "crates/martos-loader-pkg" }
 libc = "0.2.187"
 serde_json = "1"
 # GET /api/qr: the console's address for a phone (as ps5-dump-forge); no image/svg features (web.rs draws the SVG).
@@ -26,7 +26,7 @@ ps5-dump-forge-pfs = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "
 ps5upload-fpkg = { git = "https://github.com/quer3q/ps5-dump-forge", rev = "1ad9c12215e0e11036b4b72cd21f7e2e6c5ca806" }
 
 # Kraken decoding is hot during cache builds.
-[profile.release.package.kraken-mount-pkg]
+[profile.release.package.martos-loader-pkg]
 opt-level = 3
 
 [profile.release]

@@ -65,7 +65,7 @@ fn root_of(p: &Path) -> Option<PathBuf> {
 
 /// Why `p` must not be touched, else None. `change`: deleted or moved (a path at, inside or above
 /// `protected` is refused); otherwise it is written to (only at or inside `protected` is refused).
-/// `protected`: Kraken Mount's mounts and games, built by web.rs.
+/// `protected`: Martos Loader's mounts and games, built by web.rs.
 fn rule(p: &Path, change: bool, protected: &[PathBuf]) -> Option<String> {
     if !p.is_absolute() || p.components().any(|c| !matches!(c, Component::RootDir | Component::Normal(_))) {
         return Some(format!("{}: not a plain absolute path", p.display()));
@@ -85,7 +85,7 @@ fn rule(p: &Path, change: bool, protected: &[PathBuf]) -> Option<String> {
         return Some(format!("{} belongs to the console (installed games), which is read only", p.display()));
     }
     protected.iter().find(|k| p.starts_with(k) || (change && k.starts_with(p))).map(|k| {
-        format!("{} is, or holds, {}, which Kraken Mount has mounted or serves (use the game's own Delete)", p.display(), k.display())
+        format!("{} is, or holds, {}, which Martos Loader has mounted or serves (use the game's own Delete)", p.display(), k.display())
     })
 }
 
@@ -331,7 +331,7 @@ fn merge_plan(from: &Path, to: &Path, dev: u64, protected: &[PathBuf]) -> Result
 
 /// [`merge_plan`] for folders, recursing into folders both hold; links moved, never followed.
 fn merge_dirs(from: &Path, to: &Path, dev: u64, protected: &[PathBuf], merge: &mut Merge) -> Result<(), Fail> {
-    // A folder merged into takes new files: on the same drive, never Kraken Mount's.
+    // A folder merged into takes new files: on the same drive, never Martos Loader's.
     if meta(to)?.dev() != dev {
         return Err(refuse(format!("{} is another drive or volume; nothing is merged into it", to.display())));
     }
@@ -962,7 +962,7 @@ fn plan(op: &str, from: &str, to: &str, replace: bool, protected: &[PathBuf]) ->
         "delete" => Ok(Plan::Delete(check(from, true, "delete", protected)?.0)),
         "copy" | "move" | "unpack" => {
             let change = op == "move";
-            // Reading a game Kraken Mount serves is fine; only a move changes the source.
+            // Reading a game Martos Loader serves is fine; only a move changes the source.
             let (src, dir) = check(from, change, op, if change { protected } else { &[] })?;
             let (parent, dst) = if op == "unpack" { target(to, protected)? } else { place(to, protected)? };
             if dst.starts_with(&src) {

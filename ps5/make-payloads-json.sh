@@ -3,7 +3,7 @@
 # https://github.com/itsPLK/ps5-payload-manager/blob/main/CUSTOM_REPOSITORIES.md): one payload,
 # this release's PS5 .elf, with its SHA-256, so the manager can update it.
 #
-#   ps5/make-payloads-json.sh target/ps5/kraken-mount.elf [payloads.json]
+#   ps5/make-payloads-json.sh target/ps5/martosloader.elf [payloads.json]
 #
 # The release uploads the result as `payloads.json`; GitHub serves the latest published release's
 # copy at a fixed address, which is the one to add to the manager:
@@ -11,7 +11,7 @@
 #   https://github.com/<owner>/<repo>/releases/latest/download/payloads.json
 #
 # The version is Cargo.toml's (the release job checks the tag against it) and the ELF must be
-# named kraken-mount.elf, the release asset. Env: GITHUB_REPOSITORY (default quer3q/kraken-mount)
+# named martosloader.elf, the release asset. Env: GITHUB_REPOSITORY (default m4rt0s/martos-loader)
 # names the repository the download URL points into; PAYLOADS_DATE (default: today, UTC) is
 # `last_update`.
 #
@@ -33,11 +33,11 @@ version=$(tr -d '\r' < "$root/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p'
 [[ $version =~ ^[0-9A-Za-z.+-]+$ ]] ||
   { echo "make-payloads-json.sh: odd version '$version'" >&2; exit 1; }
 [[ -f $elf ]] || { echo "make-payloads-json.sh: $elf is not a file" >&2; exit 1; }
-asset=kraken-mount.elf
+asset=martosloader.elf
 [[ $(basename "$elf") == "$asset" ]] ||
   { echo "make-payloads-json.sh: $elf is not named $asset" >&2; exit 1; }
 
-repo=${GITHUB_REPOSITORY:-quer3q/kraken-mount}
+repo=${GITHUB_REPOSITORY:-m4rt0s/martos-loader}
 [[ $repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] ||
   { echo "make-payloads-json.sh: odd repository '$repo'" >&2; exit 1; }
 date=${PAYLOADS_DATE:-$(date -u +%F)}
@@ -48,12 +48,12 @@ sha=$(sha256sum -- "$elf" | cut -d' ' -f1)
 
 printf '%s\n' \
   '{' \
-  '  "name": "Kraken Mount",' \
+  '  "name": "Martos Loader",' \
   '  "payloads": [' \
   '    {' \
-  '      "id": "kraken-mount",' \
-  '      "name": "Kraken Mount",' \
-  '      "filename": "kraken-mount.elf",' \
+  '      "id": "martos-loader",' \
+  '      "name": "Martos Loader",' \
+  '      "filename": "martosloader.elf",' \
   "      \"url\": \"https://github.com/$repo/releases/download/v$version/$asset\"," \
   "      \"version\": \"v$version\"," \
   "      \"last_update\": \"$date\"," \

@@ -1,4 +1,4 @@
-//! Kraken Mount: start-up, the scan loop, self copy, bundled ampr-emu-ng (DESIGN.md).
+//! Martos Loader: start-up, the scan loop, self copy, bundled ampr-emu-ng (DESIGN.md).
 
 // ponytail: ampr_index keeps two unused format constants.
 #![allow(dead_code)]
@@ -205,7 +205,7 @@ fn process(
         // We may mount it now: a later install of it gets its stack checked again.
         NO_OLD_MOUNT.lock().unwrap().retain(|t| t != tid);
     }
-    // Uninstalled outside Kraken Mount since this run registered it: it registers in full again.
+    // Uninstalled outside Martos Loader since this run registered it: it registers in full again.
     // ponytail: a deleted app.db row with the staged files left is not seen. installed_pkg has no staged files.
     if src.kind != Kind::Installed && !scan::installed_pkg(src) && registered.contains(tid) && !register::staged(tid) {
         log!("{tid}: no longer on the home screen; registering again");
@@ -280,7 +280,7 @@ fn top_at(dst: &str) -> std::io::Result<Option<(String, String)>> {
     Ok(register::mount_source(dst)?.map(|m| (m.fstype, m.from)))
 }
 
-/// Whether a mount is one Kraken Mount made for `tid`: a nullfs/unionfs of its cache, a path under a
+/// Whether a mount is one Martos Loader made for `tid`: a nullfs/unionfs of its cache, a path under a
 /// scan root or a backport dir; never the system's (`register::controlled`), so root "/" claims nothing.
 /// ponytail: path rules, not a record of what register mounted.
 fn ours(fstype: &str, from: &str, tid: &str, roots: &[String]) -> bool {
@@ -305,7 +305,7 @@ fn drop_old_mount(s: &Settings, tid: &str) {
     for _ in 0..4 {
         match top_at(&dst) {
             Ok(Some((fstype, from))) if ours(&fstype, &from, tid, &roots) => {
-                log!("{tid}: installed: unmounting Kraken Mount's {dst} ({fstype} of {from})");
+                log!("{tid}: installed: unmounting Martos Loader's {dst} ({fstype} of {from})");
                 if let Err(e) = sys::unmount(&dst, 0) {
                     log!("{tid}: installed: unmount {dst} ({from}): {e}; retried next pass");
                     return;
@@ -488,7 +488,7 @@ fn klog_capture() {
 pub const SELF_COPY: &str = "/data/martosloader/martosloader.elf";
 /// Stage 1 of ps5/build.sh, embedded only in the pushed (stage 2) ELF.
 #[cfg(feature = "self-copy")]
-const SELF_ELF: &[u8] = include_bytes!(env!("KRAKEN_SELF_ELF"));
+const SELF_ELF: &[u8] = include_bytes!(env!("MARTOS_SELF_ELF"));
 /// The assets of the pushed ELF, written by stage 2; stage 1 embeds none and reads them here.
 pub const BUNDLE: &str = "/data/martosloader/bundle";
 #[cfg(feature = "self-copy")]
