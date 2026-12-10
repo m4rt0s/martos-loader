@@ -1421,3 +1421,6 @@ Default scheme is now `console` (blue-black ground, PlayStation-blue accent, whi
 Install > Network lists the saved shares as tabs (the open one filled), with `Add a share` after them and, at the end of the line, the open share's space meter and an options gear (Edit, Delete with a second press to confirm).
 
 The rail has Library, Install, Files, Fan and Settings. Storage, Backports and Hidden are screens opened from Settings (rows with an Open button, a back button at the top; the Settings rail item stays selected, like Scan rules). The fan page uses the full width.
+
+Library tiles show `TITLE_ID - size` and, below, `v<version>`, like the network library (the size is hidden when unknown).
+

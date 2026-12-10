@@ -6781,9 +6781,10 @@ function makeCard(id) {
   cover.el.appendChild(cover.badge2);
   button.appendChild(cover.el);
   var info = el('div', 'info');
-  var name = el('h3'), sub = el('p');
+  var name = el('h3'), sub = el('p'), sub2 = el('p');
   info.appendChild(name);
   info.appendChild(sub);
+  info.appendChild(sub2);
   button.appendChild(info);
   var status = el('span', 'status-pill'), running = el('span', 'running-pill');
   // A play symbol; the text is its tooltip and its label for screen readers.
@@ -6791,14 +6792,15 @@ function makeCard(id) {
   running.setAttribute('role', 'img');
   button.appendChild(status);
   button.appendChild(running);
-  return { el: button, cover: cover, name: name, sub: sub, status: status, running: running };
+  return { el: button, cover: cover, name: name, sub: sub, sub2: sub2, status: status, running: running };
 }
 function updateCard(c, g) {
   var name = gameName(g), status = LABEL[g.status] ? g.status : 'pending', label = statusLabel(status);
   setText(c.name, name);
   c.name.title = name;
-  // The title id under the name (the version is on the sheet); the type is the corner tag.
-  setText(c.sub, g.title_id);
+  // The title id and size, then the version, under the name (as in the network library); the type is the corner tag.
+  setText(c.sub, g.title_id + (g.size ? ' - ' + fmtSize(g.size) : ''));
+  setText(c.sub2, g.version ? 'v' + g.version : '');
   c.sub.title = gameSub(g);
   setBadges(c.cover, g);
   c.el.classList.toggle('img', !!g.image);
