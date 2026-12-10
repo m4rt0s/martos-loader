@@ -13,7 +13,8 @@ OUT=target/ps5/release; mkdir -p "$OUT"
 cp "$ELF" "$OUT/martosloader.elf"
 SUM=$(shasum -a 256 "$OUT/martosloader.elf" | cut -d' ' -f1)
 # Icon for Payload Manager: ps5/icon0.png at 128 px, inlined as a data URI.
-sips -z 128 128 ps5/icon0.png --out "$OUT/icon.png" >/dev/null
+sips -z 128 128 ps5/icon0.png --out "$OUT/icon128.png" >/dev/null
+python3 ps5/quantize_icon.py "$OUT/icon128.png" "$OUT/icon.png"
 printf '{\n  "icons": {\n    "martosloader": "data:image/png;base64,%s"\n  }\n}\n' "$(base64 < "$OUT/icon.png" | tr -d '\n')" > "$OUT/icons.json"
 cat > "$OUT/payloads.json" <<J
 {
@@ -37,7 +38,7 @@ cat > "$OUT/payloads.json" <<J
   ]
 }
 J
-git push -q fork HEAD
+git push -q fork HEAD:main
 FILES="$OUT/martosloader.elf $OUT/payloads.json $OUT/icons.json"
 if gh release view "$TAG" --repo $REPO >/dev/null 2>&1; then
   gh release upload "$TAG" $FILES --repo $REPO --clobber
