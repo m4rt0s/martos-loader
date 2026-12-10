@@ -1434,6 +1434,6 @@ A cancelled install shows in the dock for 3 s as `Cancelled` (grey bar at the pr
 
 The install progress (dock and In progress tab) adds the transfer speed, worked out in the UI from the bytes done between polls and smoothed; it is hidden when nothing moves.
 
-Scrolling the library stays cheap: covers load lazily and decode off the main thread, tiles carry no per-card mask and only a small shadow, and the hover/focus halo is a plain ring.
+Scrolling the library stays cheap: covers decode off the main thread (not `loading=lazy`: the img starts `display:none`, so it would never load), tiles carry no per-card mask and only a small shadow, and the hover/focus halo is a plain ring.
 
 The In progress tab lists the queued installs under the running one, each with a Remove button: `POST /api/install/cancel` with the job id as body takes a queued job out of the queue (its result becomes `cancelled`); an empty body still cancels the running one.
