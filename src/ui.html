@@ -944,6 +944,17 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .icon-btn { flex: none; }
 .icon-btn { display: inline-flex; align-items: center; gap: var(--space-1); width: auto; min-width: 2.6rem; height: 2.6rem; padding: 0 var(--space-2); justify-content: center; }
 .icon-btn .neticon { width: 1.3rem; height: 1.3rem; }
+.instdock { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: var(--z-sticky); width: 26rem; max-width: calc(100vw - 2 * var(--space-4)); height: auto; display: block; padding: var(--space-3) var(--space-4); text-align: left; border: 0; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--ink); box-shadow: 0 0.6rem 2rem rgba(0, 0, 0, 0.45); }
+.instdock[hidden] { display: none; }
+.instdock:hover, .instdock:focus { background: var(--control-hover); }
+.idk-top { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1.15rem; }
+.idk-top b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.idk-top span { flex: none; font-variant-numeric: tabular-nums; }
+.idk-bar { display: block; height: 0.5rem; margin: var(--space-2) 0; border-radius: 0.25rem; background: var(--surface); overflow: hidden; }
+.idk-bar span { display: block; height: 100%; background: var(--accent); border-radius: 0.25rem; }
+.instdock.fail .idk-bar span { background: var(--danger); }
+.instdock.ok .idk-bar span { background: var(--ok); }
+.idk-sub { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .netbtns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
 .settings.wide { max-width: none; }
@@ -1776,6 +1787,11 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
 </main>
 </div>
 
+<button class="instdock" id="instdock" type="button" hidden>
+  <span class="idk-top"><b id="idk-name"></b><span id="idk-pct"></span></span>
+  <span class="ibar idk-bar"><span id="idk-fill"></span></span>
+  <span class="idk-sub"><span id="idk-phase"></span><span id="idk-extra"></span></span>
+</button>
 <div class="scrim" id="netsheet" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ns-name">
     <div class="sheet-side">
@@ -2082,7 +2098,7 @@ var MSG = {
     instUpdate: 'Update',
     reinstall: 'Reinstall',
     iQueued: 'Queued',
-    installingPct: 'Installing {p}%',
+    installingPct: 'Installing {p}%', idkDone: 'Installed', idkQueued: '+{n} queued',
     installGameFirst: 'Install the game first',
     iCancelled: 'Cancelled',
     installFailedShort: 'Install failed',
@@ -3040,7 +3056,7 @@ var MSG = {
     instUpdate: 'Actualizar',
     reinstall: 'Reinstalar',
     iQueued: 'En cola',
-    installingPct: 'Instalando {p}%',
+    installingPct: 'Instalando {p}%', idkDone: 'Instalado', idkQueued: '+{n} en cola',
     installGameFirst: 'Instala antes el juego',
     iCancelled: 'Cancelado',
     installFailedShort: 'Error al instalar',
@@ -6020,8 +6036,48 @@ function instRows(box, views, cls, onclick) {
   var list = driveButtons('install'), back = list.filter(function (b) { return b.getAttribute('data-id') === had; })[0] || list[0];
   if (back) back.focus(); else focusRail();
 }
+var dockDone = null, dockLast = null, dockTimer = null;
+// The install box pinned bottom right, on every screen: the running job, then its result for a few seconds.
+function renderDock() {
+  var v = inst || {}, c = v.current, q = instQueue(), box = $('instdock');
+  if (c) {
+    dockLast = c;
+    dockDone = null;
+  } else if (dockLast) {
+    var out = instResults()[dockLast.id];
+    if (out) {
+      dockDone = { name: dockLast.name || dockLast.title_id || dockLast.id, fail: instFailed(out), text: instFailed(out) ? out : t('idkDone'), until: Date.now() + 8000 };
+      clearTimeout(dockTimer);
+      dockTimer = setTimeout(renderDock, 8100);
+    }
+    dockLast = null;
+  }
+  if (dockDone && Date.now() > dockDone.until) dockDone = null;
+  var onRun = !$('install').hidden && itab === 'run';
+  var show = !onRun && (!!c || !!dockDone);
+  box.hidden = !show;
+  if (!show) return;
+  if (c) {
+    var p = instPercent();
+    box.className = 'instdock' + (c.error ? ' fail' : '');
+    setText($('idk-name'), c.name || c.title_id || c.id);
+    setText($('idk-pct'), c.error ? '' : p + '%');
+    $('idk-fill').style.width = p + '%';
+    setText($('idk-phase'), t(c.error ? 'phFailed' : PHASES[c.phase] || 'phWait'));
+    setText($('idk-extra'), c.error || [c.total_bytes ? gb(c.done_bytes) + ' / ' + gb(c.total_bytes) : '', q.length ? t('idkQueued', { n: q.length }) : ''].filter(Boolean).join(' · '));
+  } else {
+    box.className = 'instdock ' + (dockDone.fail ? 'fail' : 'ok');
+    setText($('idk-name'), dockDone.name);
+    setText($('idk-pct'), dockDone.fail ? '' : '100%');
+    $('idk-fill').style.width = '100%';
+    setText($('idk-phase'), dockDone.fail ? t('phFailed') : dockDone.text);
+    setText($('idk-extra'), dockDone.fail ? dockDone.text : '');
+  }
+}
+$('instdock').onclick = function () { itab = 'run'; setView('install'); renderInstall(); };
 function renderInstall() {
   renderInstallTab();
+  renderDock();
   var v = inst || {}, c = v.current, q = instQueue(), res = instResults(), p = instPercent();
   $('ijob').hidden = !c && !q.length;
   each('#ijob .ijob-head, #ijob .ibar, #ijob .ijob-nums', function (n) { n.hidden = !c; });
@@ -7553,6 +7609,7 @@ function setView(v) {
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
   if (v === 'install') { loadInstall(); if (itab === 'net') { loadShares(); if (nl) nlRefresh(); } }
   renderInstallTab();
+  renderDock();
   saveNav();
 }
 var tabs = document.querySelectorAll('.nav .seg-opt');
