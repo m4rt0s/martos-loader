@@ -132,7 +132,7 @@ Martos Loader keeps game caches in `/data/martosloader/caches/<TITLE_ID>`, its s
 
 ## Build
 
-The payload builds in Docker with `ps5/build.sh`; the output is `target/ps5/kraken-mount.elf` (the build keeps the upstream file name; `ps5/release.sh` publishes it as `martosloader.elf`.
+The payload builds in Docker with `ps5/build.sh`; the output is `target/ps5/kraken-mount.elf` (the build keeps the upstream file name; `ps5/release.sh` publishes it as `martosloader.elf`).
 
 See [AGENTS.md](AGENTS.md) for the layout and the rules, and [DESIGN.md](DESIGN.md) for the paths, settings,
 cache rules and web API.
