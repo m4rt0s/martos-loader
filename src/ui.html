@@ -922,6 +922,16 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .netadd { margin-top: var(--space-3); }
 .bprow.netshare { flex-wrap: nowrap; padding: var(--space-1) 0; gap: var(--space-2); }
 .netmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); height: auto; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.bprow.netshare { padding: 0; }
+.netmain .bpname { display: flex; align-items: baseline; gap: var(--space-3); }
+.netmain .bpname b { display: inline; flex: none; max-width: 40%; }
+.netmain .bpname span { display: block; flex: 1 1 0; min-width: 0; }
+.netspace { flex: none; width: 15rem; }
+.netcap { font-size: 1rem; color: var(--ink-2); font-variant-numeric: tabular-nums; margin-bottom: 0.25rem; text-align: right; }
+.netbar { height: 0.45rem; border-radius: 0.25rem; background: var(--surface-2); overflow: hidden; }
+.netbar span { display: block; height: 100%; background: var(--accent); border-radius: 0.25rem; }
+.nlsort, .search.nlsort { width: auto; min-width: 12rem; padding-left: var(--space-3); background-image: none; }
+@media (max-width: 1100px) { .bprow.netshare { flex-wrap: wrap; padding-bottom: var(--space-2); } .netspace { width: 100%; order: 3; padding: 0 var(--space-3); } .netmain { flex-basis: 12rem; } }
 .bprow .netmain { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; }
 .netmain.sel { background: var(--accent-soft); }
 .netmain:hover, .netmain:focus { background: var(--control-hover); }
@@ -1466,6 +1476,10 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
           <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div></div>
       <div class="fltools nltools">
         <input class="search" id="nl-q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search" data-i18n-aria="search">
+        <select class="search nlsort" id="nl-sort" data-i18n-aria="netSort">
+          <option value="name" data-i18n="nsrtName">Name</option><option value="new" data-i18n="nsrtNew">Newest first</option>
+          <option value="old" data-i18n="nsrtOld">Oldest first</option><option value="big" data-i18n="nsrtBig">Largest first</option>
+          <option value="small" data-i18n="nsrtSmall">Smallest first</option><option value="todo" data-i18n="nsrtTodo">Not installed first</option></select>
         <div class="chips"><button class="seg-opt" type="button" id="nl-missing" aria-pressed="false" data-i18n="netMissing">Only what is missing</button></div>
       </div>
       <div class="grid nlgrid" id="nl-grid"></div>
@@ -1981,7 +1995,7 @@ var MSG = {
     driveStats: '{used} used · {free} free · {total} total', driveGames: '{n} games · {size}', driveNoGames: 'No games',
     showGames: 'Show games', noDrives: 'No drives found.',
     hiddenTab: 'Hidden', hide: 'Hide', unhide: 'Unhide', hdUnhideAll: 'Unhide all',
-    itNet: 'Network', netHint: 'Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.', netNone: 'No network share saved yet.', netAdd: 'Add a share', netFormTitle: 'Network share', netName: 'Name', netHost: 'Server', netHostHint: 'Name or IP address, e.g. 192.168.0.10', netShare: 'Share', netDir: 'Folder', netDirHint: 'Where browsing starts, inside the share. Empty = the root.', netUser: 'User', netUserHint: 'Empty = guest.', netPass: 'Password', netPassKept: 'Leave empty to keep the saved password.', netDomain: 'Domain', netClose: 'Close', netLoading: 'Loading...', netEmpty: 'No folders or .pkg files here.', netOpen: 'Browse', netEdit: 'Edit', netDelete: 'Delete', netSure: 'Delete? Press again', netFailed: 'Network share: {error}', netFolders: 'Folders', netScan: 'Scan', netScanning: 'Scanning... {done} / {total}', netScanned: '{n} games', netMissing: 'Only what is missing', netLibEmpty: 'No games to show.', nlSt_new: 'NEW', nlSt_update: 'UPDATE', nlSt_installed: 'INSTALLED', nsKind_base: 'Base game', nsKind_patch: 'Updates', nsKind_dlc: 'DLC', nsNoBase: 'This folder has no base game package: install the game from somewhere else first.', nsAll: 'Install all', nsAllN: 'Install all ({n})', nsAllDone: 'Nothing left to install',
+    itNet: 'Network', netHint: 'Network shares (SMB) with .pkg files. Save a share, then browse it to see its packages.', netNone: 'No network share saved yet.', netAdd: 'Add a share', netFormTitle: 'Network share', netName: 'Name', netHost: 'Server', netHostHint: 'Name or IP address, e.g. 192.168.0.10', netShare: 'Share', netDir: 'Folder', netDirHint: 'Where browsing starts, inside the share. Empty = the root.', netUser: 'User', netUserHint: 'Empty = guest.', netPass: 'Password', netPassKept: 'Leave empty to keep the saved password.', netDomain: 'Domain', netClose: 'Close', netLoading: 'Loading...', netEmpty: 'No folders or .pkg files here.', netOpen: 'Browse', netEdit: 'Edit', netDelete: 'Delete', netSure: 'Delete? Press again', netFailed: 'Network share: {error}', netFolders: 'Folders', netScan: 'Scan', netScanning: 'Scanning... {done} / {total}', netScanned: '{n} games', netMissing: 'Hide installed', netFree: '{free} free', netSort: 'Sort', nsrtName: 'Name', nsrtNew: 'Newest first', nsrtOld: 'Oldest first', nsrtBig: 'Largest first', nsrtSmall: 'Smallest first', nsrtTodo: 'Not installed first', netLibEmpty: 'No games to show.', nlSt_new: 'NEW', nlSt_update: 'UPDATE', nlSt_installed: 'INSTALLED', nsKind_base: 'Base game', nsKind_patch: 'Updates', nsKind_dlc: 'DLC', nsNoBase: 'This folder has no base game package: install the game from somewhere else first.', nsAll: 'Install all', nsAllN: 'Install all ({n})', nsAllDone: 'Nothing left to install',
     itRun: 'Running', itKept: 'Already installed', irunNone: 'Nothing is installing right now.', keptNone: 'No installed game has its .pkg in the scan folders.',
     hdDelText: 'It is deleted from the drive: {path}. This cannot be undone.', hdDelFailed: 'Could not delete: {error}',
     dupTab: 'Duplicates',
@@ -2939,7 +2953,7 @@ var MSG = {
     driveStats: '{used} usado · {free} libre · {total} en total', driveGames: '{n} juegos · {size}', driveNoGames: 'Sin juegos',
     showGames: 'Mostrar juegos', noDrives: 'No se encontraron unidades.',
     hiddenTab: 'Ocultos', hide: 'Ocultar', unhide: 'Mostrar', hdUnhideAll: 'Mostrar todos',
-    itNet: 'Red', netHint: 'Recursos de red (SMB) con archivos .pkg. Guarda un recurso y explóralo para ver sus paquetes.', netNone: 'Aún no hay ningún recurso de red guardado.', netAdd: 'Añadir recurso', netFormTitle: 'Recurso de red', netName: 'Nombre', netHost: 'Servidor', netHostHint: 'Nombre o dirección IP, p. ej. 192.168.0.10', netShare: 'Recurso compartido', netDir: 'Carpeta', netDirHint: 'Dónde empieza la exploración, dentro del recurso. Vacío = la raíz.', netUser: 'Usuario', netUserHint: 'Vacío = invitado.', netPass: 'Contraseña', netPassKept: 'Déjala vacía para conservar la guardada.', netDomain: 'Dominio', netClose: 'Cerrar', netLoading: 'Cargando...', netEmpty: 'No hay carpetas ni archivos .pkg aquí.', netOpen: 'Explorar', netEdit: 'Editar', netDelete: 'Borrar', netSure: '¿Borrar? Pulsa otra vez', netFailed: 'Recurso de red: {error}', netFolders: 'Carpetas', netScan: 'Escanear', netScanning: 'Escaneando... {done} / {total}', netScanned: '{n} juegos', netMissing: 'Solo lo que falta', netLibEmpty: 'No hay juegos que mostrar.', nlSt_new: 'NUEVO', nlSt_update: 'ACTUALIZAR', nlSt_installed: 'INSTALADO', nsKind_base: 'Juego base', nsKind_patch: 'Actualizaciones', nsKind_dlc: 'DLC', nsNoBase: 'Esta carpeta no trae el paquete del juego base: instala antes el juego desde otro sitio.', nsAll: 'Instalar todo', nsAllN: 'Instalar todo ({n})', nsAllDone: 'No queda nada por instalar',
+    itNet: 'Red', netHint: 'Recursos de red (SMB) con archivos .pkg. Guarda un recurso y explóralo para ver sus paquetes.', netNone: 'Aún no hay ningún recurso de red guardado.', netAdd: 'Añadir recurso', netFormTitle: 'Recurso de red', netName: 'Nombre', netHost: 'Servidor', netHostHint: 'Nombre o dirección IP, p. ej. 192.168.0.10', netShare: 'Recurso compartido', netDir: 'Carpeta', netDirHint: 'Dónde empieza la exploración, dentro del recurso. Vacío = la raíz.', netUser: 'Usuario', netUserHint: 'Vacío = invitado.', netPass: 'Contraseña', netPassKept: 'Déjala vacía para conservar la guardada.', netDomain: 'Dominio', netClose: 'Cerrar', netLoading: 'Cargando...', netEmpty: 'No hay carpetas ni archivos .pkg aquí.', netOpen: 'Explorar', netEdit: 'Editar', netDelete: 'Borrar', netSure: '¿Borrar? Pulsa otra vez', netFailed: 'Recurso de red: {error}', netFolders: 'Carpetas', netScan: 'Escanear', netScanning: 'Escaneando... {done} / {total}', netScanned: '{n} juegos', netMissing: 'Ocultar instalados', netFree: '{free} libres', netSort: 'Ordenar', nsrtName: 'Nombre', nsrtNew: 'Más recientes', nsrtOld: 'Más antiguos', nsrtBig: 'Mayor tamaño', nsrtSmall: 'Menor tamaño', nsrtTodo: 'Sin instalar primero', netLibEmpty: 'No hay juegos que mostrar.', nlSt_new: 'NUEVO', nlSt_update: 'ACTUALIZAR', nlSt_installed: 'INSTALADO', nsKind_base: 'Juego base', nsKind_patch: 'Actualizaciones', nsKind_dlc: 'DLC', nsNoBase: 'Esta carpeta no trae el paquete del juego base: instala antes el juego desde otro sitio.', nsAll: 'Instalar todo', nsAllN: 'Instalar todo ({n})', nsAllDone: 'No queda nada por instalar',
     itRun: 'En curso', itKept: 'Ya instalado', irunNone: 'No se está instalando nada ahora.', keptNone: 'Ningún juego instalado tiene su .pkg en las carpetas de escaneo.',
     hdDelText: 'Se eliminará de la unidad: {path}. No se puede deshacer.', hdDelFailed: 'No se pudo eliminar: {error}',
     dupTab: 'Duplicados',
@@ -6073,9 +6087,10 @@ async function loadShares() {
     var v = await netCall('/api/shares');
     shares = Array.isArray(v) ? v : [];
     netMsg('');
-    // The library of the share added last opens by itself; it stays while it still exists.
+    shares.forEach(function (c) { if (!(c.id in netSpace)) { netSpace[c.id] = null; loadSpace(c); } });
+    // The library of the first share opens by itself; it stays while it still exists.
     if (nl && !shares.some(function (c) { return c.id === nl.c.id; })) { clearTimeout(nlTimer); nl = null; nlSig = ''; }
-    if (!nl && shares.length && !netBr) { renderNet(); return netLibOpen(shares[shares.length - 1]); }
+    if (!nl && shares.length && !netBr) { renderNet(); return netLibOpen(shares[0]); }
   } catch (e) {
     netMsg(t('netFailed', { error: e.message }));
   }
@@ -6115,7 +6130,7 @@ function renderNet() {
   renderNetLib();
   // Rebuilt only when what it shows changed (every install poll calls it), so focus stays put.
   var views = netBr && netBr.entries ? netBr.entries.map(function (e) { return e.job ? netInstallView(e) : null; }) : [];
-  var sig = JSON.stringify([shares, nl && nl.c.id, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
+  var sig = JSON.stringify([shares, netSpace, nl && nl.c.id, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
   if (sig === netSig) return;
   netSig = sig;
   var had = document.activeElement && $('netentries').contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
@@ -6133,6 +6148,15 @@ function renderNet() {
     main.appendChild(name);
     main.onclick = function () { netLibOpen(c); };
     row.appendChild(main);
+    var sp = netSpace[c.id];
+    if (sp) {
+      var used = Math.max(0, sp.total - sp.free), box2 = el('div', 'netspace'), bar = el('div', 'netbar'), fill = el('span');
+      box2.appendChild(el('div', 'netcap', fmtCap(used) + ' / ' + fmtCap(sp.total)));
+      fill.style.width = Math.min(100, Math.round(used / sp.total * 100)) + '%';
+      bar.appendChild(fill); box2.appendChild(bar);
+      box2.title = t('netFree', { free: fmtCap(sp.free) });
+      row.appendChild(box2);
+    }
     var armed = netAsk === c.id;
     var b2 = el('button', 'small icon-btn'), b3 = el('button', 'small icon-btn danger' + (armed ? ' armed' : ''));
     b2.type = b3.type = 'button';
@@ -6263,7 +6287,17 @@ async function netOpen(c, path) {
 }
 $('netclose').onclick = function () { netReq++; netBr = null; netSig = ''; renderNet(); netFocusBack(); };
 // ---------- Library of a share: cover grid + game sheet (GET /api/netlib/<id>, POST /api/netlib/scan) ----------
+var netSpace = {};
+async function loadSpace(c) {
+  try {
+    var v = await netCall('/api/shares/space', { id: c.id });
+    netSpace[c.id] = v && v.total ? v : null;
+  } catch (e) { netSpace[c.id] = null; }
+  netSig = '';
+  renderNet();
+}
 var nl = null, nlTimer = null, nlSig = '', nsGame = null, nsOpener = null, nsSig = '';
+var nlSort = 'name';
 var NL_KIND = ['base', 'patch', 'dlc'];
 function nlCall(id) { return netCall('/api/netlib/' + encodeURIComponent(id)); }
 async function netLibOpen(c) {
@@ -6311,12 +6345,22 @@ function nlGameSize(g) {
   var base = g.pkgs.filter(function (p) { return p.kind === 'base'; })[0];
   return base ? base.size : g.size;
 }
+function fmtCap(bytes) { var n = Number(bytes) || 0; return n >= 1099511627776 ? (n / 1099511627776).toFixed(1) + ' TB' : (n / 1073741824).toFixed(n >= 107374182400 ? 0 : 1) + ' GB'; }
 function nlGames() {
   var q = nl.q.toLowerCase();
-  return (nl.data ? nl.data.games : []).filter(function (g) {
+  var list = (nl.data ? nl.data.games : []).filter(function (g) {
     if (q && (g.name + ' ' + g.title_id + ' ' + g.folder).toLowerCase().indexOf(q) < 0) return false;
     return !nl.missing || nlGameStatus(g) !== 'installed';
   });
+  var rank = { update: 0, 'new': 1, installed: 2 };
+  var by = { name: null,
+    'new': function (a, b) { return (b.mtime || 0) - (a.mtime || 0); },
+    old: function (a, b) { return (a.mtime || 0) - (b.mtime || 0); },
+    big: function (a, b) { return nlGameSize(b) - nlGameSize(a); },
+    small: function (a, b) { return nlGameSize(a) - nlGameSize(b); },
+    todo: function (a, b) { return rank[nlGameStatus(a)] - rank[nlGameStatus(b)]; } }[nlSort];
+  if (by) list = list.slice().sort(by);
+  return list;
 }
 function nlCover(g) {
   var cv = el('div', 'cover');
@@ -6333,12 +6377,12 @@ function nlCover(g) {
 }
 function renderNetLib() {
   var on = !!nl && !netBr;
-  $('install-box').classList.toggle('wide', on);
+  $('install-box').classList.toggle('wide', !!nl);
   $('netlib').hidden = !on;
   if (!on) return;
   var d = nl.data, games = d ? nlGames() : [];
   var views = nsGame ? nsGameFind() && nsGameFind().pkgs.map(function (p) { return nlPkgView(p); }) : null;
-  var sig = JSON.stringify([nl.c.id, nl.q, nl.missing, lang, d && [d.state, d.done, d.total, d.scanned, d.error, d.games.length],
+  var sig = JSON.stringify([nl.c.id, nl.q, nl.missing, nlSort, lang, d && [d.state, d.done, d.total, d.scanned, d.error, d.games.length],
     games.map(function (g) { return [g.id, nlGameStatus(g)]; }), nsGame, views]);
   if (sig === nlSig) return;
   nlSig = sig;
@@ -6424,6 +6468,7 @@ function renderNetSheet() {
 $('nl-scan').onclick = netLibScan;
 $('nl-folders').onclick = function () { if (nl) netOpen(nl.c, ''); };
 $('nl-q').oninput = function () { if (nl) { nl.q = this.value; renderNetLib(); } };
+$('nl-sort').onchange = function () { nlSort = this.value; renderNetLib(); };
 $('nl-missing').onclick = function () { if (nl) { nl.missing = !nl.missing; renderNetLib(); } };
 $('ns-close').onclick = netSheetClose;
 $('netsheet').onclick = function (e) { if (e.target === this) netSheetClose(); };

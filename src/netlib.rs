@@ -107,13 +107,13 @@ pub fn view(id: &str) -> Value {
                 .map(|p| {
                     let file = p["file"].as_str().unwrap_or_default();
                     let path = if folder.is_empty() { file.to_string() } else { format!("{folder}/{file}") };
-                    json!({"file": file, "path": path, "size": p["size"], "kind": p["kind"], "version": p["version"],
+                    json!({"file": file, "path": path, "size": p["size"], "mtime": p["mtime"], "kind": p["kind"], "version": p["version"],
                         "name": p["name"], "content_id": p["content_id"]})
                 })
                 .collect();
             games.push(json!({
                 "id": format!("{folder}|{tid}"), "folder": folder, "title_id": tid, "name": head["name"],
-                "version": head["version"], "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
+                "version": head["version"], "mtime": pkgs.iter().map(|p| p["mtime"].as_i64().unwrap_or(0)).max().unwrap_or(0), "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
                 "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "cover": std::fs::metadata(cover_path(id, &tid)).is_ok_and(|m| m.len() > 0),
                 "pkgs": rows,
             }));
@@ -166,23 +166,26 @@ fn join(a: &str, b: &str) -> String {
     [a, b].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("/")
 }
 
-/// The .pkg files among `entries`, sorted by name: (file name, size).
-fn pkg_files(entries: Vec<crate::smb::Entry>) -> Vec<(String, u64)> {
-    let mut v: Vec<(String, u64)> = entries.into_iter().filter(|e| !e.is_dir && crate::shares::is_pkg(&e.name)).map(|e| (e.name, e.size)).collect();
+/// A .pkg file of a folder: (file name, size, modified time).
+type PkgFile = (String, u64, i64);
+
+/// The .pkg files among `entries`, sorted by name.
+fn pkg_files(entries: Vec<crate::smb::Entry>) -> Vec<PkgFile> {
+    let mut v: Vec<PkgFile> = entries.into_iter().filter(|e| !e.is_dir && crate::shares::is_pkg(&e.name)).map(|e| (e.name, e.size, e.mtime)).collect();
     v.sort();
     v
 }
 
-fn signature(files: &[(String, u64)]) -> String {
-    files.iter().map(|(n, s)| format!("{n}:{s}")).collect::<Vec<_>>().join("|")
+fn signature(files: &[PkgFile]) -> String {
+    files.iter().map(|(n, s, m)| format!("{n}:{s}:{m}")).collect::<Vec<_>>().join("|")
 }
 
 /// Classifies one package over SMB: its row, or None when it is no PS5 package.
-fn read_pkg(id: &str, path: &str, file: &str, size: u64) -> Result<Option<Value>, String> {
+fn read_pkg(id: &str, path: &str, file: &str, size: u64, mtime: i64) -> Result<Option<Value>, String> {
     let f = crate::shares::open_path(id, path)?;
     let class = scan::class_from(&f, f.len()).map_err(|e| format!("{path}: {e}"))?;
     Ok(class.map(|(kind, content_id, title_id, name, version)| {
-        json!({"file": file, "size": size, "kind": kind_name(kind), "content_id": content_id,
+        json!({"file": file, "size": size, "mtime": mtime, "kind": kind_name(kind), "content_id": content_id,
             "title_id": title_id, "name": name, "version": version})
     }))
 }
@@ -223,7 +226,7 @@ fn run(id: &str) -> Result<(), String> {
     let (old, old_scanned) = load(id);
     let mut folders = Folders::new();
     // Work: every subfolder, and the .pkg files loose in the root (folder "").
-    let mut work: Vec<(String, Vec<(String, u64)>)> = vec![(String::new(), pkg_files(top.iter().filter(|e| !e.is_dir).cloned().collect()))];
+    let mut work: Vec<(String, Vec<PkgFile>)> = vec![(String::new(), pkg_files(top.iter().filter(|e| !e.is_dir).cloned().collect()))];
     let dirs: Vec<String> = top.iter().filter(|e| e.is_dir).map(|e| e.name.clone()).collect();
     set_progress(id, |p| p.total = dirs.len() + 1);
     for d in &dirs {
@@ -243,8 +246,8 @@ fn run(id: &str) -> Result<(), String> {
         } else if !files.is_empty() {
             let mut pkgs = Vec::new();
             let mut ok = true;
-            for (file, size) in &files {
-                match read_pkg(id, &join(&root, &join(&folder, file)), file, *size) {
+            for (file, size, mtime) in &files {
+                match read_pkg(id, &join(&root, &join(&folder, file)), file, *size, *mtime) {
                     Ok(Some(row)) => pkgs.push(row),
                     Ok(None) => {}
                     Err(e) => {

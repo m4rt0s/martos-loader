@@ -30,7 +30,9 @@ extern "C" {
         name_len: usize,
         size: *mut u64,
         is_dir: *mut c_int,
+        mtime: *mut i64,
     ) -> c_int;
+    fn km_smb_statvfs(ctx: *mut c_void, path: *const c_char, total: *mut u64, avail: *mut u64) -> c_int;
     fn km_smb_closedir(ctx: *mut c_void, dir: *mut c_void);
     fn km_smb_open(ctx: *mut c_void, path: *const c_char, size: *mut u64) -> *mut c_void;
     fn km_smb_pread(ctx: *mut c_void, fh: *mut c_void, buf: *mut u8, count: u32, offset: u64) -> i64;
@@ -53,6 +55,8 @@ pub struct Entry {
     pub name: String,
     pub size: u64,
     pub is_dir: bool,
+    /// Last modification, seconds since the epoch (0 when unknown).
+    pub mtime: i64,
 }
 
 struct Ctx(*mut c_void);
@@ -104,7 +108,7 @@ impl Share {
         if unsafe { km_smb_stat(g.0, p.as_ptr(), &mut size, &mut dir, &mut mtime) } < 0 {
             return Err(Self::last_error(g.0));
         }
-        Ok(Entry { name: path.rsplit('/').next().unwrap_or("").to_string(), size, is_dir: dir != 0 })
+        Ok(Entry { name: path.rsplit('/').next().unwrap_or("").to_string(), size, is_dir: dir != 0, mtime })
     }
 
     /// The entries of a directory (not "." or ".."), at most `max`.
@@ -118,14 +122,25 @@ impl Share {
         let mut out = Vec::new();
         let mut name = [0 as c_char; 1024];
         while out.len() < max {
-            let (mut size, mut is_dir) = (0u64, 0 as c_int);
-            if unsafe { km_smb_readdir(g.0, dir, name.as_mut_ptr(), name.len(), &mut size, &mut is_dir) } == 0 {
+            let (mut size, mut is_dir, mut mtime) = (0u64, 0 as c_int, 0i64);
+            if unsafe { km_smb_readdir(g.0, dir, name.as_mut_ptr(), name.len(), &mut size, &mut is_dir, &mut mtime) } == 0 {
                 break;
             }
-            out.push(Entry { name: text(&name), size, is_dir: is_dir != 0 });
+            out.push(Entry { name: text(&name), size, is_dir: is_dir != 0, mtime });
         }
         unsafe { km_smb_closedir(g.0, dir) };
         Ok(out)
+    }
+
+    /// (total, available) bytes of the share.
+    pub fn space(&self) -> Result<(u64, u64), String> {
+        let p = cstr("")?;
+        let g = self.lock();
+        let (mut total, mut avail) = (0u64, 0u64);
+        if unsafe { km_smb_statvfs(g.0, p.as_ptr(), &mut total, &mut avail) } < 0 {
+            return Err(Self::last_error(g.0));
+        }
+        Ok((total, avail))
     }
 
     pub fn open(self: &Arc<Self>, path: &str) -> Result<SmbFile, String> {
