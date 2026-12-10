@@ -1134,6 +1134,11 @@ button.swatch[aria-checked="true"] { border-color: transparent; box-shadow: none
 .card .status-pill[hidden] + .running-pill { top: var(--space-2); }
 .card.img .status-pill, .card.img .status-pill[hidden] + .running-pill { top: 2.6rem; }
 .card.img .running-pill { top: 4.7rem; }
+/* Tiles: the pills match the corner badge (small, the same inset); the running pill sits under a status pill. */
+.card .status-pill, .card .running-pill { top: var(--space-1); right: var(--space-1); padding: 0.05rem 0.35rem; font-size: 0.68rem; letter-spacing: 0.04em; max-width: calc(100% - 4.5rem); }
+.card .running-pill, .card.img .running-pill { top: 1.55rem; }
+.card .status-pill[hidden] + .running-pill, .card.img .status-pill[hidden] + .running-pill { top: var(--space-1); }
+.card .running-pill:before, .card .status-pill.s-duplicate:before { width: 0.35rem; height: 0.35rem; margin-right: 0.25rem; }
 /* Installed games: a second badge (Retail) under the source badge. */
 .badge.b2 { top: calc(var(--space-2) + 1.85rem); }
 .badge.inst { color: var(--label-ok); }
@@ -1229,7 +1234,7 @@ html.rail-collapsed .rail-pct { position: absolute; right: 0; bottom: 0.1rem; ma
 [dir="rtl"] .card { text-align: right; }
 [dir="rtl"] .badge { left: auto; right: var(--space-2); }
 [dir="rtl"] .sheet-side .badge { left: auto; right: var(--space-3); }
-[dir="rtl"] .card .status-pill, [dir="rtl"] .card .running-pill { right: auto; left: var(--space-2); }
+[dir="rtl"] .card .status-pill, [dir="rtl"] .card .running-pill { right: auto; left: var(--space-1); }
 [dir="rtl"] .storage { margin-left: 0; margin-right: auto; }
 [dir="rtl"] .rail .nav > * + *, [dir="rtl"] .rail .top-actions > * + * { margin-left: 0; }
 [dir="rtl"] .segmented button + button { margin-left: 0; margin-right: 0.2rem; }
