@@ -336,8 +336,8 @@ fn read_class(path: &Path) -> io::Result<Option<PkgClass>> {
     class_from(&f, len)
 }
 
-/// `read_class` over any reader of `len` bytes.
-pub fn class_from(f: &dyn ReadAt, len: u64) -> io::Result<Option<PkgClass>> {
+/// (CNT offset, delta, CNT header) of a package of `len` bytes; None without an acceptable CNT header.
+fn cnt_head(f: &dyn ReadAt, len: u64) -> io::Result<Option<(u64, bool, [u8; CNT_LEN])>> {
     let mut head = [0u8; CNT_LEN];
     if len < CNT_LEN as u64 {
         return Ok(None);
@@ -350,9 +350,34 @@ pub fn class_from(f: &dyn ReadAt, len: u64) -> io::Result<Option<PkgClass>> {
     if base != 0 {
         f.read_full(&mut head, base)?;
     }
-    if &head[..4] != b"\x7FCNT" {
+    Ok((&head[..4] == b"\x7FCNT").then_some((base, delta, head)))
+}
+
+/// The package's `sce_sys/icon0.png` (CNT entry 0x1200), when it is a PNG of at most 4 MiB.
+pub fn pkg_icon(f: &dyn ReadAt, len: u64) -> io::Result<Option<Vec<u8>>> {
+    let Some((base, _, head)) = cnt_head(f, len)? else { return Ok(None) };
+    let (Some(count), Some(table)) = (be32(&head, 0x10), be32(&head, 0x18)) else { return Ok(None) };
+    let room = len - base;
+    if count == 0 || count > 1024 || table as u64 > room || count as u64 > (room - table as u64) / 0x20 {
         return Ok(None);
     }
+    let mut entries = vec![0u8; count as usize * 0x20];
+    f.read_full(&mut entries, base + table as u64)?;
+    for e in entries.chunks_exact(0x20) {
+        let (Some(id), Some(offset), Some(length)) = (be32(e, 0), be32(e, 0x10), be32(e, 0x14)) else { continue };
+        if id != 0x1200 || length == 0 || length > 4 << 20 || offset as u64 > room || length as u64 > room - offset as u64 {
+            continue;
+        }
+        let mut data = vec![0u8; length as usize];
+        f.read_full(&mut data, base + offset as u64)?;
+        return Ok(data.starts_with(b"\x89PNG\r\n\x1a\n").then_some(data));
+    }
+    Ok(None)
+}
+
+/// `read_class` over any reader of `len` bytes.
+pub fn class_from(f: &dyn ReadAt, len: u64) -> io::Result<Option<PkgClass>> {
+    let Some((base, delta, head)) = cnt_head(f, len)? else { return Ok(None) };
     let (category, param) = pkg_param_entries(f, len, base, &head);
     let Some((kind, content_id)) = classify(&head, delta, &category) else { return Ok(None) };
     let title_id = title_of(&content_id).unwrap_or_default();

@@ -34,6 +34,19 @@ fn cache_path(id: &str) -> String {
     format!("{DIR}/{id}.json")
 }
 
+/// The cover of a title of a share (empty file: the package has none).
+fn cover_path(id: &str, tid: &str) -> String {
+    format!("{DIR}/{id}/{tid}.png")
+}
+
+/// The cover PNG of `tid`, when it was extracted.
+pub fn cover(id: &str, tid: &str) -> Option<Vec<u8>> {
+    if !scan::valid_tid(tid) {
+        return None;
+    }
+    std::fs::read(cover_path(id, tid)).ok().filter(|b| !b.is_empty())
+}
+
 /// One folder of the cache: its signature (the names and sizes of its .pkg files) and their headers.
 type Folders = BTreeMap<String, Value>;
 
@@ -59,6 +72,7 @@ fn now() -> u64 {
 /// Drops the cache of a share (it changed or was removed).
 pub fn forget(id: &str) {
     let _ = std::fs::remove_file(cache_path(id));
+    let _ = std::fs::remove_dir_all(format!("{DIR}/{id}"));
     errors().as_mut().map(|m| m.remove(id));
 }
 
@@ -100,7 +114,8 @@ pub fn view(id: &str) -> Value {
             games.push(json!({
                 "id": format!("{folder}|{tid}"), "folder": folder, "title_id": tid, "name": head["name"],
                 "version": head["version"], "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
-                "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "pkgs": rows,
+                "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "cover": std::fs::metadata(cover_path(id, &tid)).is_ok_and(|m| m.len() > 0),
+                "pkgs": rows,
             }));
         }
     }
@@ -172,6 +187,36 @@ fn read_pkg(id: &str, path: &str, file: &str, size: u64) -> Result<Option<Value>
     }))
 }
 
+/// Extracts the cover of each title of a folder not covered yet, from its base package (else a patch).
+/// A package with no icon leaves an empty file, so it is not read again; a read error is only logged.
+fn ensure_covers(id: &str, root: &str, folder: &str, pkgs: &[Value]) {
+    let mut seen: Vec<&str> = Vec::new();
+    for p in pkgs {
+        let tid = p["title_id"].as_str().unwrap_or_default();
+        if seen.contains(&tid) || !scan::valid_tid(tid) || std::fs::metadata(cover_path(id, tid)).is_ok() {
+            continue;
+        }
+        seen.push(tid);
+        let from = pkgs.iter().filter(|q| q["title_id"] == tid)
+            .find(|q| q["kind"] == "base").or_else(|| pkgs.iter().find(|q| q["title_id"] == tid && q["kind"] == "patch"));
+        let png = match from {
+            None => Some(Vec::new()),
+            Some(q) => {
+                let path = join(root, &join(folder, q["file"].as_str().unwrap_or_default()));
+                crate::shares::open_path(id, &path)
+                    .and_then(|f| scan::pkg_icon(&f, f.len()).map_err(|e| e.to_string()))
+                    .map(Option::unwrap_or_default)
+                    .map_err(|e| log!("netlib {id}: cover of {tid} ({path}): {e}"))
+                    .ok()
+            }
+        };
+        if let Some(png) = png {
+            let _ = std::fs::create_dir_all(format!("{DIR}/{id}"));
+            let _ = std::fs::write(cover_path(id, tid), png);
+        }
+    }
+}
+
 fn run(id: &str) -> Result<(), String> {
     let root = crate::shares::root_dir(id)?;
     let top = crate::shares::list_path(id, &root)?;
@@ -193,6 +238,7 @@ fn run(id: &str) -> Result<(), String> {
         });
         let sig = signature(&files);
         if let Some(o) = old.get(&folder).filter(|o| o["sig"] == sig.as_str()) {
+            ensure_covers(id, &root, &folder, o["pkgs"].as_array().map_or(&[][..], Vec::as_slice));
             folders.insert(folder, o.clone());
         } else if !files.is_empty() {
             let mut pkgs = Vec::new();
@@ -210,6 +256,7 @@ fn run(id: &str) -> Result<(), String> {
             }
             // A folder that failed to read is left out (and read again next scan).
             if ok {
+                ensure_covers(id, &root, &folder, &pkgs);
                 folders.insert(folder, json!({"sig": sig, "pkgs": pkgs}));
             } else {
                 failed += 1;
