@@ -1408,3 +1408,7 @@ details_url. The ELF must be named `kraken-mount.elf`. Written with printf, then
 ## Name
 
 The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Data lives in `/data/martosloader` (`martosloader.log`, `martosloader.elf`, mounts under `/mnt/martosloader`); `KRKN00001` (the tile id) and the in-game names `kraken.image`/`kraken.pkg` stay, since the tile registration and ampr-emu-ng depend on them. An older install's `/data/krakenmount` has to be renamed by hand, with no mount active.
+
+## Console restyle
+
+Default scheme is now `console` (blue-black ground, PlayStation-blue accent, white focus), the PS5 home screen as the model: floating rail with pill items, pill chips and search, game tiles as bare rounded covers with the name below and a white halo ring plus lift on focus/hover, 20-28px panel radii. The `.card:after` pseudo draws the halo, because the tile no longer clips. The restyle block is last in the stylesheet ("Console restyle"); the other schemes keep their palettes and get the same shapes. `ui_scheme` accepts `console` and defaults to it; existing configs keep their stored scheme until changed in Settings > Appearance.

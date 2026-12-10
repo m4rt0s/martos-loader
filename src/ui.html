@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="booting" data-theme="dark" data-scheme="abyss" manifest="kraken.appcache">
+<html lang="en" class="booting" data-theme="dark" data-scheme="console" manifest="kraken.appcache">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -133,6 +133,60 @@ html[data-theme="light"][data-scheme="abyss"] {
   --label-ink: #f1f6f8;
   --cover-scrim: linear-gradient(to top, rgba(2, 5, 6, 0.85) 0%, rgba(2, 5, 6, 0) 60%);
   --shadow: 0 1px 2px rgba(0, 2, 3, 0.08), 0 8px 24px rgba(0, 2, 3, 0.12);
+  color-scheme: light;
+}
+
+html[data-theme="dark"][data-scheme="console"] {
+  --bg: #070b14;
+  --surface: #0f1626;
+  --surface-2: #172034;
+  --rail: #0b1120;
+  --line: #26314a;
+  --ink: #f3f6fc;
+  --ink-2: #c3cbdd;
+  --muted: #8f9ab4;
+  --accent: #3d9bff;  /* oklch(70% 0.16 252) */
+  --accent-ink: #04101f;
+  --accent-soft: #12305c;
+  --focus: #ffffff;
+  --danger: #ff7b86;
+  --danger-ink: #1a0709;
+  --danger-bg: #3a1620;
+  --warn: #ffc16b;
+  --warn-bg: #35260d;
+  --ok: #5ee0a0;
+  --ok-bg: #0f2e24;
+  --label-bg: rgba(4, 8, 16, 0.72);
+  --label-ink: #f1f6fc;
+  --cover-scrim: linear-gradient(to top, rgba(2, 5, 10, 0.85) 0%, rgba(2, 5, 10, 0) 60%);
+  --shadow: 0 1px 2px rgba(0, 3, 10, 0.5), 0 10px 28px rgba(0, 3, 10, 0.5);
+  color-scheme: dark;
+}
+
+html[data-theme="light"][data-scheme="console"] {
+  --bg: #eef2f9;
+  --surface: #ffffff;
+  --surface-2: #e5ebf6;
+  --rail: #e1e8f4;
+  --line: #cbd5e6;
+  --ink: #0b1220;
+  --ink-2: #2b364d;
+  --muted: #55617a;
+  --accent: #0058b8;  /* oklch(48% 0.15 255) */
+  --accent-ink: #ffffff;
+  --accent-soft: #d3e4ff;
+  --focus: #0058b8;
+  --danger: #b3263a;
+  --danger-ink: #ffffff;
+  --danger-bg: #ffe3e6;
+  --warn: #8a5600;
+  --warn-bg: #f8eace;
+  --ok: #1a704a;
+  --ok-bg: #d9f3e6;
+  --label-bg: rgba(4, 8, 16, 0.72);
+  --label-ink: #f1f6fc;
+  --cover-scrim: linear-gradient(to top, rgba(2, 5, 10, 0.85) 0%, rgba(2, 5, 10, 0) 60%);
+  --shadow: 0 1px 2px rgba(10, 20, 50, 0.08), 0 10px 28px rgba(10, 20, 50, 0.14);
   color-scheme: light;
 }
 
@@ -570,6 +624,8 @@ html[data-theme="light"][data-scheme="mono"] {
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
   color-scheme: light;
 }
+html[data-theme="dark"] .dot[data-scheme="console"] { --accent: #3d9bff; }
+html[data-theme="light"] .dot[data-scheme="console"] { --accent: #0058b8; }
 html[data-theme="dark"] .dot[data-scheme="abyss"] { --accent: #4dbcd4; }
 html[data-theme="dark"] .dot[data-scheme="ember"] { --accent: #f2966c; }
 html[data-theme="dark"] .dot[data-scheme="moss"] { --accent: #76be86; }
@@ -1335,6 +1391,53 @@ html.kbd .group .row:focus-within { margin: 0 calc(-1 * var(--space-5)); padding
 html.kbd .sheet button:focus, html.kbd .dialog button:focus { background: var(--control-hover); border-color: transparent; color: var(--ink); }
 html.kbd .sheet button.danger:focus, html.kbd .dialog button.danger:focus { background: var(--danger); border-color: var(--danger); color: var(--danger-ink); }
 html.kbd .sheet button.primary:focus { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* ===== Console restyle: the PS5 home screen as type, palette and density =====
+ * Cover art leads on a blue-black ground; panels are soft and round; the focused tile lifts and takes a white halo.
+ * Last in the sheet so it wins over the base rules; every colour still comes from the tokens above. */
+:root { --radius: 12px; --radius-lg: 20px; --gap: var(--space-5); }
+html[data-scheme="console"][data-theme="dark"] body {
+  background: radial-gradient(60rem 36rem at 12% -8%, rgba(30, 90, 190, 0.28), rgba(30, 90, 190, 0) 70%), var(--bg);
+}
+html[data-scheme="console"][data-theme="dark"] .content { background: transparent; }
+/* Rail: a quiet floating panel; the current screen is a filled pill. */
+.rail { margin: var(--space-4) 0 var(--space-4) var(--space-4); padding: var(--space-4) var(--space-3); border-radius: 26px; box-shadow: var(--shadow); }
+.rail .rail-item { height: 3.1rem; border-radius: 999px; font-size: 1.12rem; }
+.rail .rail-item[aria-selected="true"] { background: var(--accent-soft); color: var(--ink); }
+.rail .top-actions { border-top-color: transparent; }
+/* Selectors, chips and drives: pills. */
+.seg-opt, #chips .seg-opt, button.drive { border-radius: 999px; background: var(--surface); }
+#chips .seg-opt[aria-pressed="true"], .chips .seg-opt[aria-pressed="true"], button.drive[aria-pressed="true"] { background: var(--ink); color: var(--bg); font-weight: 600; }
+.chips .seg-opt[aria-pressed="true"] .count, button.drive[aria-pressed="true"] .meter i { background: var(--bg); color: var(--ink); }
+.seg-opt[aria-pressed="true"] .count { background: var(--bg); color: var(--ink); }
+.count { border-radius: 999px; }
+.search { height: 2.9rem; border-radius: 999px; background-color: var(--surface); width: 24rem; }
+button, a.button { border-radius: 999px; }
+button.primary { background: var(--accent); color: var(--accent-ink); }
+button.primary:hover { opacity: 0.9; }
+.filters { margin-bottom: var(--space-6); }
+/* Game tiles: the art is the tile. No card behind it; the name sits under the art in plain type. */
+.card { overflow: visible; background: transparent; box-shadow: none; -webkit-mask-image: none; border-radius: var(--radius-lg); }
+.card .cover { border-radius: var(--radius-lg); overflow: hidden; -webkit-mask-image: -webkit-radial-gradient(white, black); box-shadow: var(--shadow); }
+.card:after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 0; padding-bottom: 100%; border-radius: var(--radius-lg); pointer-events: none;
+  -webkit-transition: box-shadow var(--dur) var(--ease-out); transition: box-shadow var(--dur) var(--ease-out); }
+.card .info { background: transparent; padding: var(--space-3) var(--space-1) var(--space-1); }
+.card .info h3 { font-size: 1.05rem; font-weight: 600; color: var(--ink); }
+.card .info p { font-size: 0.92rem; }
+.card .badge, .card .status-pill, .card .running-pill { border-radius: 999px; }
+.card .badge { top: var(--space-2); left: var(--space-2); padding: 0.1rem 0.5rem; }
+.card .status-pill, .card .running-pill { top: var(--space-2); right: var(--space-2); }
+.card .running-pill, .card.img .running-pill { top: 2.2rem; }
+.card .status-pill[hidden] + .running-pill, .card.img .status-pill[hidden] + .running-pill { top: var(--space-2); }
+html.kbd .card:focus, .card:hover { -webkit-transform: translateY(-0.3rem) scale(1.03); transform: translateY(-0.3rem) scale(1.03); }
+html.kbd .card:focus:after, .card:hover:after { box-shadow: 0 0 0 0.22rem var(--focus), 0 0.9rem 2rem rgba(0, 0, 0, 0.45); }
+html.kbd .card:focus .info, .card:hover .info { background: transparent; }
+html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h3, .card:hover .info p { color: var(--ink); }
+/* Panels: game sheet, dialogs, groups, the install dock. */
+.sheet, .dialog { border-radius: 28px; }
+.group { border-radius: var(--radius-lg); }
+.instdock { border-radius: 22px; }
+@media (hover: none) { .card:hover { -webkit-transform: none; transform: none; } .card:hover:after { box-shadow: none; } }
 </style>
 </head>
 <body>
@@ -1712,7 +1815,8 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
       </div></div>
     <div class="row"><span class="lbl" id="l-scheme" data-i18n="uiScheme">Color scheme</span>
       <div class="swatches" id="f_ui_scheme" role="radiogroup" aria-labelledby="l-scheme">
-        <button class="swatch" type="button" role="radio" aria-checked="true" data-scheme-pick="abyss" aria-label="Abyss" title="Abyss"><span class="dot" data-scheme="abyss" aria-hidden="true"></span></button>
+        <button class="swatch" type="button" role="radio" aria-checked="true" data-scheme-pick="console" aria-label="Console" title="Console"><span class="dot" data-scheme="console" aria-hidden="true"></span></button>
+        <button class="swatch" type="button" role="radio" aria-checked="false" data-scheme-pick="abyss" aria-label="Abyss" title="Abyss"><span class="dot" data-scheme="abyss" aria-hidden="true"></span></button>
         <button class="swatch" type="button" role="radio" aria-checked="false" data-scheme-pick="ember" aria-label="Ember" title="Ember"><span class="dot" data-scheme="ember" aria-hidden="true"></span></button>
         <button class="swatch" type="button" role="radio" aria-checked="false" data-scheme-pick="moss" aria-label="Moss" title="Moss"><span class="dot" data-scheme="moss" aria-hidden="true"></span></button>
         <button class="swatch" type="button" role="radio" aria-checked="false" data-scheme-pick="cobalt" aria-label="Cobalt" title="Cobalt"><span class="dot" data-scheme="cobalt" aria-hidden="true"></span></button>
@@ -7188,14 +7292,14 @@ function readSettings() {
 }
 // ---- UI settings and auto-save: every control posts on change, there is no Save button ----
 // POST /api/settings merges the keys it gets into config.toml: each save sends only what changed.
-var THEMES = ['dark', 'light'], SCHEMES = ['abyss', 'ember', 'moss', 'cobalt', 'dusk', 'rose', 'sand', 'volt', 'mono'];
-var uiNow = { ui_theme: 'dark', ui_scheme: 'abyss', ui_sidebar_collapsed: true };
+var THEMES = ['dark', 'light'], SCHEMES = ['console', 'abyss', 'ember', 'moss', 'cobalt', 'dusk', 'rose', 'sand', 'volt', 'mono'];
+var uiNow = { ui_theme: 'dark', ui_scheme: 'console', ui_sidebar_collapsed: true };
 var cfg = null, saving = false, dirty = false, typeTimer = null, msgTimer = null;
 function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
 function applyUi(v) {
   var h = document.documentElement, collapsed = v.ui_sidebar_collapsed === true;
   var theme = THEMES.indexOf(v.ui_theme) >= 0 ? v.ui_theme : 'dark';
-  var scheme = SCHEMES.indexOf(v.ui_scheme) >= 0 ? v.ui_scheme : 'abyss';
+  var scheme = SCHEMES.indexOf(v.ui_scheme) >= 0 ? v.ui_scheme : 'console';
   uiNow = { ui_theme: theme, ui_scheme: scheme, ui_sidebar_collapsed: collapsed };
   h.setAttribute('data-theme', theme);
   h.setAttribute('data-scheme', scheme);
