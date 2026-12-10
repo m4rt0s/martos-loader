@@ -6081,7 +6081,7 @@ function renderItabs(running, npd, nkept) {
   $('irunnone').hidden = running;
 }
 each('#itabs .seg-opt', function (b) {
-  b.onclick = function () { itab = b.getAttribute('data-itab'); renderInstall(); if (itab === 'net') loadShares(); };
+  b.onclick = function () { itab = b.getAttribute('data-itab'); renderInstall(); if (itab === 'net') { loadShares(); if (nl) nlRefresh(); } };
 });
 // Network shares (Install > Network): saved SMB connections (the password never comes back from the
 // payload) and a folder browser listing each folder's subfolders and .pkg files.
@@ -7551,7 +7551,7 @@ function setView(v) {
   if (v === 'hiddengames') { live($('hdmsg'), null); loadHidden(); }
   if (v === 'rules') loadRules(rulesDir);
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
-  if (v === 'install') { loadInstall(); if (itab === 'net') loadShares(); }
+  if (v === 'install') { loadInstall(); if (itab === 'net') { loadShares(); if (nl) nlRefresh(); } }
   renderInstallTab();
   saveNav();
 }
