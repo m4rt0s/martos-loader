@@ -43,10 +43,10 @@ jobs:
       - name: cargo check --features self-copy,ui-gz
         run: cargo check --locked --target x86_64-unknown-freebsd --features self-copy,ui-gz
         env:
-          KRAKEN_SELF_ELF: /dev/null
-          KRAKEN_UI_GZ: /dev/null
+          MARTOS_SELF_ELF: /dev/null
+          MARTOS_UI_GZ: /dev/null
       - name: cargo test (pkg crate, host)
-        run: cargo test -p kraken-mount-pkg --locked
+        run: cargo test -p martos-loader-pkg --locked
       - name: node --check (src/ui.html script)
         run: |
           sed -n '/^<script>$/,/^<\/script>$/p' src/ui.html | sed '1d;$d' > "$RUNNER_TEMP/ui.js"
@@ -69,13 +69,13 @@ jobs:
         run: ./ps5/build.sh
       - name: sha256
         run: |
-          cp target/ps5/kraken-mount.elf .
-          sha256sum kraken-mount.elf | tee SHA256SUMS
+          cp target/ps5/martosloader.elf .
+          sha256sum martosloader.elf | tee SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: payload
           path: |
-            kraken-mount.elf
+            martosloader.elf
             SHA256SUMS
           if-no-files-found: error
 
@@ -101,10 +101,10 @@ jobs:
           [ "$TAG" = "v$version" ] || { echo "tag $TAG is not v$version (Cargo.toml)" >&2; exit 1; }
           sha256sum -c SHA256SUMS
           # The ps5-payload-manager catalog; SHA256SUMS does not list it.
-          ./ps5/make-payloads-json.sh kraken-mount.elf payloads.json
+          ./ps5/make-payloads-json.sh martosloader.elf payloads.json
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" \
             --draft \
             --generate-notes \
-            kraken-mount.elf SHA256SUMS payloads.json
+            martosloader.elf SHA256SUMS payloads.json

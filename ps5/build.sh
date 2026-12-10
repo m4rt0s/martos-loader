@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds target/ps5/kraken-mount.elf, the PS5 payload, in Docker (toolchain from ps5-dump-forge).
+# Builds target/ps5/martosloader.elf, the PS5 payload, in Docker (toolchain from ps5-dump-forge).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -43,7 +43,7 @@ export CC_x86_64_ps5_freebsd="$cc" AR_x86_64_ps5_freebsd="$PS5_PAYLOAD_SDK/bin/p
 export CFLAGS_x86_64_ps5_freebsd='--target=x86_64-sie-ps5 -mno-red-zone -femulated-tls'
 # Cargo doesn't see the C objects or linker.sh: drop the linked output so a shim change relinks.
 build() {
-  rm -f "$out"/x86_64-ps5-freebsd/release/deps/kraken_mount-*
+  rm -f "$out"/x86_64-ps5-freebsd/release/deps/martos_loader-*
   cargo build --release --locked \
     --target ps5/x86_64-ps5-freebsd.json -Z json-target-spec \
     -Z build-std=std,panic_abort -Z build-std-features=panic-unwind "$@"
@@ -52,13 +52,13 @@ build() {
 version=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)
 [[ -n "$version" ]]
 sed "s/__VERSION__/$version/g" src/ui.html | gzip -9n > "$out/ui.html.gz"
-export KRAKEN_UI_GZ="/work/$out/ui.html.gz"
+export MARTOS_UI_GZ="/work/$out/ui.html.gz"
 # Stage 1 is the copy the tile starts (/data/martosloader/martosloader.elf) and the one that keeps
 # running; stage 2, the ELF you push, embeds it and the assets (vendor/, icon0.png), saves them and
 # hands over to it (as Dump Forge's self copy).
 build --features ui-gz
-cp "$out/x86_64-ps5-freebsd/release/kraken-mount" "$out/kraken-mount-stage1.elf"
-KRAKEN_SELF_ELF="/work/$out/kraken-mount-stage1.elf" build --features self-copy,ui-gz
-cp "$out/x86_64-ps5-freebsd/release/kraken-mount" "$out/kraken-mount.elf"
-llvm-readelf -h -d "$out/kraken-mount.elf" > "$out/kraken-mount.elf.txt"
-ls -l "$out/kraken-mount-stage1.elf" "$out/kraken-mount.elf"
+cp "$out/x86_64-ps5-freebsd/release/martos-loader" "$out/martos-loader-stage1.elf"
+MARTOS_SELF_ELF="/work/$out/martos-loader-stage1.elf" build --features self-copy,ui-gz
+cp "$out/x86_64-ps5-freebsd/release/martos-loader" "$out/martosloader.elf"
+llvm-readelf -h -d "$out/martosloader.elf" > "$out/martosloader.elf.txt"
+ls -l "$out/martos-loader-stage1.elf" "$out/martosloader.elf"

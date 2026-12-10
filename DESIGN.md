@@ -1,4 +1,4 @@
-# Kraken Mount design
+# Martos Loader design
 
 A Rust PS5 ELF payload (`src/`). It finds games on the internal SSD and on USB/extended drives,
 keeps a per-game cache on the internal SSD, registers each game on the home screen and, at
@@ -11,7 +11,7 @@ their GitHub releases, checked by `ps5/build.sh`; GPL-3.0, `THIRD_PARTY_NOTICES`
 (`vendor/dlc_emu/`: `libSceAppContent.sprx`, `libSceNpEntitlementAccess.sprx`, `libSceGameUpdate.sprx`)
 and pgo_stub (`vendor/pgo_stub/`: `libScePlayGo.sprx`). They are embedded in the payload and written
 only into a cache's `fakelib/`, never into `/data/martosloader/ampr/`.
-`crates/kraken-mount-pkg` reads debug FPKGs (the reader plus its Kraken block decoder, module `decoder`).
+`crates/martos-loader-pkg` reads debug FPKGs (the reader plus its Kraken block decoder, module `decoder`).
 
 ## Supported sources (nothing else)
 - **FPKG**: a dump-forge debug `.pkg` file directly in a scan root.
@@ -32,7 +32,7 @@ only into a cache's `fakelib/`, never into `/data/martosloader/ampr/`.
   `Source.size` = the image size, `drive` = the image's drive).
 - Any drive. The cache is always on the internal SSD.
 - **Installed**: a game installed on the console (`/user/app/<TID>` or `/mnt/ext{0,1}/user/app/<TID>`, see
-  Installed games). Never registered by Kraken Mount; it keeps a fakelib-only cache for the launch overlay. With
+  Installed games). Never registered by Martos Loader; it keeps a fakelib-only cache for the launch overlay. With
   `ampr_installed` (per title) an internal debug FPKG install is a pkg source instead: built from its `app.pkg` and
   only mounted at `/system_ex/app/<TID>` (see Flow). An FPKG game, or a patch/DLC `.pkg` in a scan root, can be installed from the web UI (Install).
 
@@ -214,12 +214,12 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `ui_scheme` | "abyss" | web UI color scheme: `abyss`, `ember`, `moss`, `cobalt`, `dusk`, `rose`, `sand`, `volt` or `mono` (the last six ported from ps5-dump-forge); Settings shows each as a dot of its accent |
 | `ui_sidebar_collapsed` | true | the web UI sidebar shows icons only |
 | `ui_lang` | "" | web UI language: `""` = the browser's, or `en`, `ru`, `zh`, `de`, `es`, `fr`, `ja`, `pt`, `it`, `ko`, `ar` |
-| `fan_on` | false | Kraken Mount sets the fan target temperature (`/dev/icc_fan` byte 5; the console's controller stays on). Off: no fan thread |
+| `fan_on` | false | Martos Loader sets the fan target temperature (`/dev/icc_fan` byte 5; the console's controller stays on). Off: no fan thread |
 | `fan_target` | 75 (Quiet) | fan target in °C: 50..80 (lower = cooler, louder), or 91 = the console's default |
 | `fan_scope` | "games" | `games`: only while a game runs (a title in `running`); `always`: also in the menu |
 | `fan_reapply` | true | write the target again every 15 s when the read-back differs (firmware resets it on app launch/resume) |
 | `fan_restore_exit` | true | scope `games`: write the stock value back when the game exits |
-| `fan_restore_stop` | true | write the stock value back when Kraken Mount stops (`/api/quit`) |
+| `fan_restore_stop` | true | write the stock value back when Martos Loader stops (`/api/quit`) |
 | `fan_per_game` | false | use `fan_games` |
 | `fan_games` | [] | `"PPSA01325=75"`: title id `=` target (as `fan_target`); bad items logged, skipped; a later item for a title replaces the earlier |
 | `image_sector` | [] | SMP's per-image LVD sector override: `"Game.exfat:4096"`, image file name (no `/`, any case) `:` a power of two 512..1048576 (last `:` splits); bad items logged, skipped; a later item for a name replaces the earlier. Read at the image's next mount (see Images); no UI |
@@ -389,7 +389,7 @@ the cache's `sce_sys/param.json` and opens the .pkg only for its memoized class 
 size+mtime). A fresh title registered by this run still
 gets `register::mount` every scan (a no-op when app0 is mounted there; redoes it after a USB replug);
 a title that leaves the scan is forgotten, so it goes through the full path when it is back. So is a title
-uninstalled outside Kraken Mount (another tool's `sceAppInstUtilAppUnInstall`, the home screen's Delete): each pass
+uninstalled outside Martos Loader (another tool's `sceAppInstUtilAppUnInstall`, the home screen's Delete): each pass
 checks `register::staged` (two stats: `/user/app/<TID>/sce_sys/param.json`, `/user/appmeta/<TID>/param.json`) for a
 title in the registered set, logs `<TID>: no longer on the home screen; registering again` when either is gone and
 takes it out of the set. ponytail: an app.db row deleted with both files left is not seen.
@@ -435,8 +435,8 @@ installed; a hand-placed file is first moved to `/data/martosloader/libSceAmpr.s
 outside `ampr/`). HTTPS goes through the console's sceHttp/sceSsl with 4 built-in root CAs
 (from SMP).
 Self-update (`src/update.rs`): always on, no setting, once per start, on its own thread: GET
-`https://api.github.com/repos/quer3q/kraken-mount/releases/latest` (`main::get_retry`, 3 tries 20 s apart, max 1 MiB;
-`main::parse_release` with asset `kraken-mount.elf`), logged `update: latest <tag> (running <v>)` or `update: <error>`
+`https://api.github.com/repos/m4rt0s/martos-loader/releases/latest` (`main::get_retry`, 3 tries 20 s apart, max 1 MiB;
+`main::parse_release` with asset `martosloader.elf`), logged `update: latest <tag> (running <v>)` or `update: <error>`
 (no such asset is an error). The release is kept for `/api/state` `update` and `POST /api/self_update` only when its
 `tag_name` is newer than `CARGO_PKG_VERSION` (`main::newer`) and the asset size is > 0.
 Scanning off: `POST /api/scanning` body `off` (the Settings switch "Disable scanning") sets `State::scan_off`, and the
@@ -457,7 +457,7 @@ still waits. ponytail: the UI banner says paused while such a pass runs.
 Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/data/martosloader/notify-icon.png`),
 the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
-cannot be read; "Kraken Mount", title names and paths stay as they are. A failed game is retried
+cannot be read; "Martos Loader", title names and paths stay as they are. A failed game is retried
 when its inputs change (`inputs_key`: stamp, input mtimes, its `playgo_off`, `overlay_off`, `ampr_off`, `pkg_fakelib_off`, `backport_on` and `ng_pkg_on` membership, its `ng_installed`), after `RETRY_FAILED` (10 min, so a busy app.db or a USB hiccup heals; inside it the same inputs are skipped) or when a rebuild is forced. A failure while `shutdown::stopping()` (Stop, rest mode) leaves no failed entry, and a moved game's relink refused then is not rebuilt: the pass after wake retries. The failed toast (and a batch's `<n> games failed`) comes only on the first failure of an inputs_key (or of a forced rebuild); a timer retry failing again only logs. A title that left the library loses its failed entry. Duplicate title ids
 (`scan::rank`, lower wins): installed 0, FPKG 1, zstd folder 2, LZ4 folder 3, plain folder 4; a source wins only
 with a lower rank than the holder and when not nested; equal rank: the first scan root. Installed games claim first
@@ -519,7 +519,7 @@ overwritten (SMP), but get +0444 when a read bit is missing.
 Title stacks at `/system_ex/app/<TID>` (SMP `inspect_title_stack`, `unmount_controlled_mount_stack`):
 - Only a `nullfs` or `unionfs` top whose source is not under `.../user/app/` is ever unmounted (`unmount_title`,
   the reset in `mount_title_nullfs`); any other top is left with the whole stack, logged `<TID>: <dst> top is a
-  <fstype> of <from>, not Kraken Mount's; stack left alone`, and the call fails. A top statfs cannot read (dead
+  <fstype> of <from>, not Martos Loader's; stack left alone`, and the call fails. A top statfs cannot read (dead
   USB source) is looked up in the mount table (getfsstat, mount order). Never MNT_FORCE; EBUSY = a running game.
 - A live backport unionfs is kept on a repair pass only when the layer under it is a nullfs of the game folder,
   the folder has its eboot, and the folder's filesystem was mounted before that nullfs (a replugged USB drive is
@@ -538,7 +538,7 @@ Title stacks at `/system_ex/app/<TID>` (SMP `inspect_title_stack`, `unmount_cont
   AppInstUtil: `register` releases it before the install call). Never held across a sleep or a pass.
   The source checks and the mkdir (`prepare_nullfs`: is_dir, eboot, same inode) and the backport-active check
   run before it, so slow USB I/O is not done under it. Under it, after `shutdown::stopping()`, nothing is
-  mounted (Err `<TID>: Kraken Mount is stopping; not mounted`).
+  mounted (Err `<TID>: Martos Loader is stopping; not mounted`).
 - `unmount_title` is Ok once the top left is the system's layer (source under `.../user/app/`, an installed title
   run through ng with our cache nullfs taken off it) or nothing; Err only at a foreign non-system top.
 Title sound (`set_snd0info`, `sync_snd0info_if_changed`, SMP `update_snd0info`): for the titles with a
@@ -626,7 +626,7 @@ An adopted sandbox with no game process but with our `/data`, USB, font or `/app
 while the watcher was down) gets the exit cleanup after the exit grace (3 s; a game still starting that shows its title
 id in that time is attached instead): those mounts hang the teardown, so the dir would never go. A sandbox with only
 our overlay and no pid still waits for its dir to go.
-The sandbox dirs a nullfs mount needed and Kraken Mount created (`<sandbox>/data`, `mnt`, `mnt/usbN`, `preinst/common/font`
+The sandbox dirs a nullfs mount needed and Martos Loader created (`<sandbox>/data`, `mnt`, `mnt/usbN`, `preinst/common/font`
 and its parents, `app0/kraken`) are recorded per session and removed with a plain rmdir (only when empty, deepest first,
 a parent only once none of our mounts is under it) right after their mount is unmounted, or at once when the mount
 fails (SMP `created_mount_path`). A dir that stays is logged and forgotten; an adopted session knows none.
@@ -637,7 +637,7 @@ means kstuff works: when `sys::kstuff_loaded` says no at that moment, logged onc
 answer but <TID> started: this kstuff build does not answer KEKCALL_CHECK (rax=.., carry=..)`, and the probe is
 not trusted for the rest of the run. When the sandbox goes, or 11 s (`PENDING_TIMEOUT_MS`) pass after it was seen,
 without an exec and the probe does not answer: logged with the raw probe values and toasted (`notify`, read from
-the settings file) `Kraken Mount: <TID> did not start: kstuff is not running` (`i18n::kstuff_missing`); only
+the settings file) `Martos Loader: <TID> did not start: kstuff is not running` (`i18n::kstuff_missing`); only
 logged when the probe was found wrong earlier in the run. Adopted sessions get no check.
 When a session's cleanup ends, `register::spawn_snd0info(<TID>, 0)` (own thread).
 No overlay when neither layer applies, and with an empty `fakelib/` (an `overlay_off` title) no sandbox mount at all
@@ -709,7 +709,7 @@ ponytail).
 Retail badge (`retail_header`): the first 8 bytes of `app.pkg` (ext copy: `<dir>/app.pkg` if present, else not
 retail) start with `\x7FFIH` and byte 5 (the signed byte) is not 0x00; debug FPKGs carry 0x00. Unreadable or
 another magic: not retail.
-Installed titles are never deleted, hidden or uninstalled by Kraken Mount (the console's menu does that):
+Installed titles are never deleted, hidden or uninstalled by Martos Loader (the console's menu does that):
 `/api/delete`, `/api/hide` and `games/uninstall` answer 409 for them; Launch and the backport delete stay allowed.
 
 ## Install (`src/install.rs`, `ps5/installer.c`)
@@ -831,10 +831,10 @@ A target that exists is refused (`already exists; nothing is replaced`) unless t
   the root of a volume (its device differs from
   its parent's), a folder with another volume mounted inside (`mount_inside`, as `remove_dir_all` would empty
   it), an image or folder holding an image ShadowMount+ has mounted (`/mnt/shadowmnt`, fails closed).
-- Delete and move also refuse what Kraken Mount holds (`web::files_guard`, at, inside or above): every library
+- Delete and move also refuse what Martos Loader holds (`web::files_guard`, at, inside or above): every library
   game's source and mounted folder (the game sheet's Delete does the unregister), image mounts and their image
   files, a queued or running install's `.pkg`, the caches (`/data/martosloader/caches`), the `installing` markers and
-  the saved copy `kraken-mount.elf` and its `bundle/` dir; each also as resolved (links above it). Writing (copy, unpack, mkdir, move target)
+  the saved copy `martosloader.elf` and its `bundle/` dir; each also as resolved (links above it). Writing (copy, unpack, mkdir, move target)
   is refused at or inside them.
 - Move is `rename` on one device (the device is compared again right before each rename: a cross-device rename can
   panic the PS5 kernel). To another device it is a copy, then a delete of the original only once the copy is whole
@@ -1142,7 +1142,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   retail: bool (only on the installed row of a retail install; 8 bytes of its app.pkg read per poll, ponytail)}],
 
   drives:[{mount, label, kind, total, free, ejectable}], cache:{path, size (re-walked after a pass that built, registered, relinked or purged, after a game ran, else once a minute), free, low_space, ampr_present}, log:[last 100 lines of the last 64 KiB]}`
-- `GET /api/report/<TID>` -> plain text for an issue: Kraken Mount version, a firmware line to fill in,
+- `GET /api/report/<TID>` -> plain text for an issue: Martos Loader version, a firmware line to fill in,
   the game (name, title id, version, source, kind, drive, status and error; the image file of an image game), ampr-emu-ng (`/api/ampr`
   kind and version), the PlayGo stub (on, off, or not added), the last crash, and the last 40 lines of
   the log tail (64 KiB) that contain the title id; 404 for an invalid or absent library title.
@@ -1273,14 +1273,14 @@ answers, and two copies would scan at once. The install fails and its marker mea
   and on 127.0.0.1:10101 (ShadowMount+'s default API port), so clients on the console that only know ShadowMount+
   (Playden, RecompStore) reach it (#126). Loopback only on purpose (ShadowMount+ binds 0.0.0.0): ps5upload on a PC
   probes 10101 and would see both mounters running. Port 10101 answers only `/api/v1/` (anything else: the unknown-route 404 below);
-  while ShadowMount+ still holds it, Kraken Mount binds it again every 2 s, and again after an accept error.
+  while ShadowMount+ still holds it, Martos Loader binds it again every 2 s, and again after an accept error.
   Body: one JSON object (empty or whitespace = `{}`; anything else 400). Answer: JSON, HTTP 200 with `status: 0`,
   else `{status: <FreeBSD errno>, error}` with HTTP 400 (EINVAL), 404 (ENOENT; also an unknown route), 409
-  (EBUSY, EPERM, EINVAL), 500 (a config save error's errno) or 501 (ENOTSUP). Routes (SMP meaning -> Kraken Mount):
+  (EBUSY, EPERM, EINVAL), 500 (a config save error's errno) or 501 (ENOTSUP). Routes (SMP meaning -> Martos Loader):
   - `version` -> `{status, api_version: 1, kraken_mount_version, capabilities: ["list_games", "add_manual_source",
     "remove_manual_source", "uninstall_game", "rescan", "fakelib", "fakelib_unlisted", "reregister_missing", "game_info"]}`. A client
     checks a capability, not the version: `fakelib_unlisted` = `games/fakelib` takes a title not in the library yet;
-    `reregister_missing` = a title uninstalled outside Kraken Mount registers again at the next pass, with no restart.
+    `reregister_missing` = a title uninstalled outside Martos Loader registers again at the next pass, with no restart.
   - `games` -> `{status, count, games: [{title_id, name, version, path, runtime_path (folder: path; pkg: ""; an image game: `path` is the image file, `runtime_path` its mount folder),
     source_type: "folder"|"pkg"|"installed", managed: true (installed: false), installed (= registered), mounted, source_available (= source_present),
     status (the Kraken status), error ("" when none), fakelib_mode: "full"|"disabled" (overlay_off, folder and installed sources only)}]}`; library
@@ -1288,7 +1288,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   - `games/info {title_id}` -> that title's `games` entry at the top level, its `status` being the API's 0 (as SMP
     answers it; SMP's size, patch and DLC fields are not sent); 404 ENOENT when the title is not in the library.
     RecompStore's installer polls it for its own tile until `installed` is true.
-  - `manual/remove {path}` -> adds `path` to `exclude` (Kraken Mount sees every folder in its scan roots, so
+  - `manual/remove {path}` -> adds `path` to `exclude` (Martos Loader sees every folder in its scan roots, so
     removing a manual source means not seeing it); `manual/add {path}` -> takes it off `exclude`. Both go by quer3q's
     rule (`set_excluded`): add then puts `path` in `include` while an `exclude` entry above it still covers it, and drops
     the `include` entries below `path` that no longer override an `exclude` entry (including a folder starts it over);
@@ -1364,7 +1364,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   `/user/appmeta/<TID>/`, then (pkg) from the .pkg itself via `cache::pkg_file`; 404 when none. Keyed by title id; the UI must re-request when the title id appears.
 - At most 32 connections are handled at once (ports 8097 and 10101 together); a further one is closed at accept. Each socket has a 5 s read timeout (fires only when no bytes arrive; the `/pkg` Range server sets its own), so an idle client frees its thread; a request not read whole within 10 s is dropped unanswered (a client trickling bytes).
 - `GET /file/data/...` only with `debug=1`; 404 when any path component is a symlink. `POST /api/quit`: loopback with an empty body (a newer copy
-  taking over) or body `shutdown` from any host (the UI's Stop button, toast "Kraken Mount stopped"; first
+  taking over) or body `shutdown` from any host (the UI's Stop button, toast "Martos Loader stopped"; first
   `shutdown::release_all`: our title stacks and images are unmounted, see Shutdown; a newer copy unmounts nothing); both call `fan::restore_on_stop` right before the exit (not the
   port-taken exit of `rebind`: the newer copy owns the fan then); 409 while a game runs or an install runs or is queued, and (a newer copy only) while a scan pass holds `State::work`:
   quitting mid-build would leave a cache without `.built`; once taken, the lock is held until exit. A copy loaded by
@@ -1372,11 +1372,11 @@ answers, and two copies would scan at once. The install fails and its marker mea
 
 ## Self copy and start on open (as Dump Forge)
 `ps5/build.sh` first writes `target/ps5/ui.html.gz` (the page with the version filled in, `gzip -9n`; both stages
-embed it, feature `ui-gz`, env `KRAKEN_UI_GZ`), then builds twice: stage 1, then stage 2 (`--features self-copy`,
-env `KRAKEN_SELF_ELF`) embedding stage 1 and the assets (ampr-emu-ng, dlc_emu, pgo_stub with their `VERSION`s,
+embed it, feature `ui-gz`, env `MARTOS_UI_GZ`), then builds twice: stage 1, then stage 2 (`--features self-copy`,
+env `MARTOS_SELF_ELF`) embedding stage 1 and the assets (ampr-emu-ng, dlc_emu, pgo_stub with their `VERSION`s,
 `icon0.png`). Stage 1 embeds no asset: `main::bundled(name)` reads `/data/martosloader/bundle/<name>` there (the
 embedded bytes in stage 2). A missing bundle file is logged once per name (`bundle: read <path>: <error>; push
-kraken-mount.elf again`) and that asset is skipped: the installed ampr-emu-ng stays, caches are built without the
+martosloader.elf again`) and that asset is skipped: the installed ampr-emu-ng stays, caches are built without the
 emulators (and the `emus` state is not compared, so a fresh fakelib keeps the ones it has), no icon is written.
 The bundled ampr-emu-ng is identified by its version, length and crc32, computed once per start.
 The pushed stage 2, before it takes the port, toasts or starts a thread: writes each asset to the bundle dir, then
@@ -1387,32 +1387,32 @@ When a write or the send fails it logs `handover: <error>; this copy stays` and 
 its embedded assets (a failed asset write leaves the old self copy in place). The tile opens the AppCache'd page; on the console's own browser
 (127.0.0.1:8097) a failed `/api/state` makes it ask elfldr once per page load:
 `GET http://127.0.0.1:9021/data/martosloader/martosloader.elf?args=serve&pipe=0&n=<nonce>`, then it keeps polling.
-Self-update (as Dump Forge): `POST /api/self_update` sends the newer release's `kraken-mount.elf` to elfldr
+Self-update (as Dump Forge): `POST /api/self_update` sends the newer release's `martosloader.elf` to elfldr
 (127.0.0.1:9021); that copy, being a stage 2 build, saves its bundle and its own stage 1 as the self copy and hands over to it, and
 stage 1 takes over port 8097 (`web::take_port` asks this one to quit), so the tile starts the new version. ps5-payload-manager updates it too:
-each release carries `payloads.json` (a custom repository, `https://github.com/quer3q/kraken-mount/releases/latest/download/payloads.json`).
+each release carries `payloads.json` (a custom repository, `https://github.com/m4rt0s/martos-loader/releases/latest/download/payloads.json`).
 - Requests are capped at 16 KiB: head too large 431, head + Content-Length too large (or overflowing) 413,
   non-numeric Content-Length 400.
 
 ## Build and check
 `cargo check --workspace --locked --target x86_64-unknown-freebsd` (fast, host; CI runs it with `RUSTFLAGS=-Dwarnings`). The main
 crate builds only for the PS5 target, so it has no tests; the pkg crate's crypto tests run on the host:
-`cargo test -p kraken-mount-pkg --locked`. CI (`check` job) also runs `node --check` on the script of `src/ui.html`.
+`cargo test -p martos-loader-pkg --locked`. CI (`check` job) also runs `node --check` on the script of `src/ui.html`.
 Full payload: `ps5/build.sh` (Docker). The image (`ps5/Dockerfile`) also builds libsmb2 6.2 (pinned SHA-256, LGPL-2.1) into the SDK's `homebrew/` sysroot, for the network shares of the Install tab.
 Release (`.github/workflows/build.yml`, on a `v*` tag): checkout, the tag must equal `v` + Cargo.toml's version,
-`sha256sum -c SHA256SUMS`, then `ps5/make-payloads-json.sh kraken-mount.elf payloads.json`, and a draft release with
-`kraken-mount.elf`, `SHA256SUMS` and `payloads.json` (not in SHA256SUMS).
+`sha256sum -c SHA256SUMS`, then `ps5/make-payloads-json.sh martosloader.elf payloads.json`, and a draft release with
+`martosloader.elf`, `SHA256SUMS` and `payloads.json` (not in SHA256SUMS).
 `ps5/make-payloads-json.sh <elf> [out.json]` (default `payloads.json`): the ps5-payload-manager catalog
-(schema: itsPLK/ps5-payload-manager `CUSTOM_REPOSITORIES.md`), top-level `name` "Kraken Mount" and one payload: id
-`kraken-mount`, name `Kraken Mount`, filename `kraken-mount.elf`, url
-`https://github.com/$GITHUB_REPOSITORY/releases/download/v<version>/kraken-mount.elf` (repo default
-`quer3q/kraken-mount`), version `v<Cargo.toml version>`, `last_update` (`PAYLOADS_DATE`, default today UTC), a
+(schema: itsPLK/ps5-payload-manager `CUSTOM_REPOSITORIES.md`), top-level `name` "Martos Loader" and one payload: id
+`martos-loader`, name `Martos Loader`, filename `martosloader.elf`, url
+`https://github.com/$GITHUB_REPOSITORY/releases/download/v<version>/martosloader.elf` (repo default
+`m4rt0s/martos-loader`), version `v<Cargo.toml version>`, `last_update` (`PAYLOADS_DATE`, default today UTC), a
 one-line description, category `Utilities & Tools`, checksum = sha256 of the ELF, author `quer3q`, source and
-details_url. The ELF must be named `kraken-mount.elf`. Written with printf, then parsed back (jq, else `python3 -I`).
+details_url. The ELF must be named `martosloader.elf`. Written with printf, then parsed back (jq, else `python3 -I`).
 
 ## Name
 
-The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Data lives in `/data/martosloader` (`martosloader.log`, `martosloader.elf`, mounts under `/mnt/martosloader`); `KRKN00001` (the tile id) and the in-game names `kraken.image`/`kraken.pkg` stay, since the tile registration and ampr-emu-ng depend on them. An older install's `/data/krakenmount` has to be renamed by hand, with no mount active.
+The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Data lives in `/data/martosloader` (`martosloader.log`, `martosloader.elf`, mounts under `/mnt/martosloader`); `KRKN00001` (the tile id) and the in-game names `kraken.image`/`kraken.pkg` stay, since the tile registration and ampr-emu-ng depend on them. An older install's `/data/martosloader` has to be renamed by hand, with no mount active.
 
 ## Console restyle
 

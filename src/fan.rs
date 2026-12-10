@@ -342,11 +342,11 @@ pub fn status() -> Value {
     })
 }
 
-/// Before Kraken Mount exits: with `fan_restore_stop`, the stock value back and no more writes.
+/// Before Martos Loader exits: with `fan_restore_stop`, the stock value back and no more writes.
 pub fn restore_on_stop(s: &Settings) {
     if s.fan_restore_stop {
         let mut l = live();
-        restore(&mut l, s, "Kraken Mount stops");
+        restore(&mut l, s, "Martos Loader stops");
         l.stopped = true;
     }
 }

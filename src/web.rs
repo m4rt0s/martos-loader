@@ -18,7 +18,7 @@ const LOG_LINES: usize = 100;
 /// The page: gzipped with `__VERSION__` filled in by ps5/build.sh (ui-gz), else the source (host check).
 /// ponytail: no inflate fallback for a client without Accept-Encoding: gzip; every browser sends it.
 #[cfg(feature = "ui-gz")]
-const UI: &[u8] = include_bytes!(env!("KRAKEN_UI_GZ"));
+const UI: &[u8] = include_bytes!(env!("MARTOS_UI_GZ"));
 #[cfg(feature = "ui-gz")]
 const UI_TYPE: &str = "text/html; charset=utf-8\r\nContent-Encoding: gzip";
 #[cfg(not(feature = "ui-gz"))]
@@ -2005,7 +2005,7 @@ fn delete(state: &State, tid: &str, body: &[u8]) -> Reply {
     no_content()
 }
 
-/// /api/v1/manual/remove (`exclude` true) or add: Kraken Mount sees every folder in its scan roots,
+/// /api/v1/manual/remove (`exclude` true) or add: Martos Loader sees every folder in its scan roots,
 /// so removing a manual source means excluding it, adding one includes it again (set_excluded: also
 /// under an excluded folder). Idempotent.
 fn manual(state: &State, b: &Obj, exclude: bool) -> Result<serde_json::Value, Fail> {
@@ -2056,8 +2056,8 @@ fn uninstall_keep(state: &State, tid: &str, expect: Option<&[u8]>) -> Result<ser
         Ok(()) => true,
         Err(p) if expect.is_some() && p == Path::new("/user/app").join(tid) => false,
         Err(p) => {
-            log!("{tid}: uninstall refused: {} is not a Kraken Mount registration", p.display());
-            return Err(fail(409, libc::EPERM, format!("{} is not a Kraken Mount registration", p.display())));
+            log!("{tid}: uninstall refused: {} is not a Martos Loader registration", p.display());
+            return Err(fail(409, libc::EPERM, format!("{} is not a Martos Loader registration", p.display())));
         }
     };
     // Never staged: a mount at /system_ex/app/<TID> is not ours to take down.
@@ -2124,7 +2124,7 @@ fn delete_hidden(state: &State, body: &[u8]) -> Reply {
         return reply(404, "text/plain", "not hidden");
     }
     let Some(src) = crate::scan::read_source(Path::new(path)) else {
-        return reply(409, "text/plain", "not a game Kraken Mount can read");
+        return reply(409, "text/plain", "not a game Martos Loader can read");
     };
     let Ok(_work) = state.work.try_lock() else {
         return reply(409, "text/plain", "a scan or build is in progress; try again in a moment");
@@ -2488,7 +2488,7 @@ fn v1_game(g: &Game, [registered, mounted, present]: [bool; 3], overlay_off: &[S
         // An image game: `path` is the image file (manual/remove excludes it), the folder its mount.
         "runtime_path": if folder { g.src.path.to_string_lossy() } else { "".into() },
         "source_type": if folder { "folder" } else if installed { "installed" } else { "pkg" },
-        // The console's own install: Kraken Mount neither registers nor uninstalls it.
+        // The console's own install: Martos Loader neither registers nor uninstalls it.
         "managed": !installed,
         "installed": registered,
         "mounted": mounted,
