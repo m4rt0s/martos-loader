@@ -923,6 +923,7 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .bprow.netshare { flex-wrap: nowrap; padding: var(--space-1) 0; gap: var(--space-2); }
 .netmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); height: auto; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; }
 .bprow .netmain { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; }
+.netmain.sel { background: var(--accent-soft); }
 .netmain:hover, .netmain:focus { background: var(--control-hover); }
 .netmain .bpname { flex: 1 1 0; min-width: 0; overflow: hidden; }
 .netmain .bpname span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1462,8 +1463,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     <section class="group" id="netlib" aria-labelledby="nl-title" hidden>
       <div class="nethead"><div class="netcrumbs"><b id="nl-title"></b><span class="sep" id="nl-state"></span></div>
         <div class="netbtns"><button class="small" type="button" id="nl-folders" data-i18n="netFolders">Folders</button>
-          <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button>
-          <button class="small" type="button" id="nl-close" data-i18n="netClose">Close</button></div></div>
+          <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div></div>
       <div class="fltools nltools">
         <input class="search" id="nl-q" type="search" autocomplete="off" spellcheck="false" data-i18n-ph="search" data-i18n-aria="search">
         <div class="chips"><button class="seg-opt" type="button" id="nl-missing" aria-pressed="false" data-i18n="netMissing">Only what is missing</button></div>
@@ -6073,6 +6073,9 @@ async function loadShares() {
     var v = await netCall('/api/shares');
     shares = Array.isArray(v) ? v : [];
     netMsg('');
+    // The library of the share added last opens by itself; it stays while it still exists.
+    if (nl && !shares.some(function (c) { return c.id === nl.c.id; })) { clearTimeout(nlTimer); nl = null; nlSig = ''; }
+    if (!nl && shares.length && !netBr) { renderNet(); return netLibOpen(shares[shares.length - 1]); }
   } catch (e) {
     netMsg(t('netFailed', { error: e.message }));
   }
@@ -6112,7 +6115,7 @@ function renderNet() {
   renderNetLib();
   // Rebuilt only when what it shows changed (every install poll calls it), so focus stays put.
   var views = netBr && netBr.entries ? netBr.entries.map(function (e) { return e.job ? netInstallView(e) : null; }) : [];
-  var sig = JSON.stringify([shares, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
+  var sig = JSON.stringify([shares, nl && nl.c.id, netAsk, netEditId, lang, netBr && [netBr.c.id, netBr.path, netBr.loading, netBr.error, netBr.entries], views]);
   if (sig === netSig) return;
   netSig = sig;
   var had = document.activeElement && $('netentries').contains(document.activeElement) ? document.activeElement.getAttribute('data-id') : null;
@@ -6122,6 +6125,8 @@ function renderNet() {
     var row = el('div', 'bprow netshare'), main = el('button', 'netmain'), name = el('div', 'bpname');
     main.type = 'button';
     main.title = t('netOpen');
+    if (nl && nl.c.id === c.id) main.className += ' sel';
+    main.setAttribute('aria-pressed', String(!!nl && nl.c.id === c.id));
     main.appendChild(netIcon(NET_ICON.server));
     name.appendChild(el('b', null, c.name));
     name.appendChild(el('span', null, netSub(c)));
@@ -6301,6 +6306,11 @@ function nlPkgView(p) {
   return { job: job, st: st, failed: failed, done: instResults()[job] === 'done',
     text: st === 'current' ? t('installingPct', { p: instPercent() }) : st === 'queued' ? t('iQueued') : failed ? t('reinstall') : t('install') };
 }
+// The game's own weight: its base package (all packages when the folder has none).
+function nlGameSize(g) {
+  var base = g.pkgs.filter(function (p) { return p.kind === 'base'; })[0];
+  return base ? base.size : g.size;
+}
 function nlGames() {
   var q = nl.q.toLowerCase();
   return (nl.data ? nl.data.games : []).filter(function (g) {
@@ -6322,7 +6332,7 @@ function nlCover(g) {
   return cv;
 }
 function renderNetLib() {
-  var on = !!nl;
+  var on = !!nl && !netBr;
   $('install-box').classList.toggle('wide', on);
   $('netlib').hidden = !on;
   if (!on) return;
@@ -6348,7 +6358,7 @@ function renderNetLib() {
     var info = el('div', 'info'), h = el('h3', null, g.name);
     h.title = g.name;
     info.appendChild(h);
-    info.appendChild(el('p', null, g.title_id));
+    info.appendChild(el('p', null, g.title_id + ' - ' + fmtSize(nlGameSize(g))));
     info.appendChild(el('p', null, g.version ? 'v' + g.version : ''));
     b.appendChild(info);
     b.onclick = function () { nsOpen(g, b); };
@@ -6412,8 +6422,7 @@ function renderNetSheet() {
   if (had) { var again = panel.querySelector('[data-path="' + had.replace(/"/g, '') + '"]'); if (again) again.focus(); }
 }
 $('nl-scan').onclick = netLibScan;
-$('nl-close').onclick = nlClose;
-$('nl-folders').onclick = function () { var c = nl && nl.c; nlClose(); if (c) netOpen(c, ''); };
+$('nl-folders').onclick = function () { if (nl) netOpen(nl.c, ''); };
 $('nl-q').oninput = function () { if (nl) { nl.q = this.value; renderNetLib(); } };
 $('nl-missing').onclick = function () { if (nl) { nl.missing = !nl.missing; renderNetLib(); } };
 $('ns-close').onclick = netSheetClose;
