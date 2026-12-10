@@ -605,8 +605,13 @@ Busy unmounts are retried every 250 ms for 10 s (SMP's timeout), never with `MNT
 layers). Then what holds each busy mount is logged (a mount on or under it, else an open file) with the title's pid,
 and the session is kept (the title stays in `running`,
 so the scan stays paused while layers are mounted) and retried unforced every 5 s
-(`KEPT_RETRY_MS`): gone layers answer ENOENT/EINVAL, so it ends once they are gone. An exec of the title
-in that sandbox takes the kept session over. A later copy of the payload (or a restarted watcher) adopts the overlay, `/data`, USB, font, writable `/app0`
+(`KEPT_RETRY_MS`): gone layers answer ENOENT/EINVAL, so it ends once they are gone. A kept session whose
+game is gone (no process of the title, looked up at each retry) and that holds nothing of the title (no overlay, no backport redirect, no mount under
+`<sandbox>/app0`), only `/data`, font or drive-alias nullfs (e.g. ours under a nullfs ShellCore left at
+`<sandbox>/data` on FW 13.60), is stale (`Session::stale`): it leaves `running` (logged), so the scan, launch and quit
+go on, and it is still retried every 5 s until the mounts or the sandbox dir go. An exec of the title
+in that sandbox takes the kept session over; a new sandbox of the same title wins over a stale one's dir
+(`resolve_sandbox`). A later copy of the payload (or a restarted watcher) adopts the overlay, `/data`, USB, font, writable `/app0`
 and `/app0/kraken` mounts; the writable `/app0` (rw nullfs of `/system_ex/app/<TID>`) only for a title of ours
 whose `.done` kind is not `installed`.
 An adopted sandbox with no game process but with our `/data`, USB, font or `/app0` nullfs mounts (a game that exited
