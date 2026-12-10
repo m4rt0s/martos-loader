@@ -717,8 +717,12 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         ("POST", "/api/settings") => post_settings(state, body),
         ("GET", "/api/install") => get_install(state),
         ("POST", "/api/install") => post_install(state, body),
+        // An empty body cancels the running install; a body is the id of a queued one to remove.
         ("POST", "/api/install/cancel") => {
-            if crate::install::cancel() { no_content() } else { reply(404, "text/plain", "no install is running") }
+            let id = String::from_utf8_lossy(body);
+            let id = id.trim();
+            let done = if id.is_empty() { crate::install::cancel() } else { crate::install::cancel_queued(id) };
+            if done { no_content() } else { reply(404, "text/plain", "nothing to cancel") }
         }
         ("POST", "/api/install/now") => {
             crate::install::install_now();
