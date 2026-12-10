@@ -158,6 +158,7 @@ pub fn upsert(v: &Value) -> Result<Value, String> {
     }
     save(list).map_err(|e| format!("cannot write {FILE}: {e}"))?;
     live().as_mut().map(|m| m.remove(&c.id));
+    crate::netlib::forget(&c.id);
     Ok(c.public())
 }
 
@@ -171,6 +172,7 @@ pub fn delete(id: &str) -> Result<(), String> {
     }
     save(list).map_err(|e| format!("cannot write {FILE}: {e}"))?;
     live().as_mut().map(|m| m.remove(id));
+    crate::netlib::forget(id);
     Ok(())
 }
 
@@ -208,8 +210,31 @@ fn job_id(c: &Conn, rel: &str) -> String {
     format!("smb://{}/{}", c.id, full_path(c, rel))
 }
 
-fn is_pkg(name: &str) -> bool {
+pub fn is_pkg(name: &str) -> bool {
     name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".pkg")
+}
+
+/// The connection's folder inside the share ("" = the root).
+pub fn root_dir(id: &str) -> Result<String, String> {
+    conn(id).map(|c| c.dir)
+}
+
+/// The entries of `path` (inside the share, not relative to the connection's folder); one retry on a new session.
+pub fn list_path(id: &str, path: &str) -> Result<Vec<crate::smb::Entry>, String> {
+    let list = || connect(id)?.list(path, BROWSE_MAX);
+    list().or_else(|_| {
+        drop_live(id);
+        list()
+    })
+}
+
+/// The file at `path` (inside the share), opened read-only; one retry on a new session.
+pub fn open_path(id: &str, path: &str) -> Result<crate::smb::SmbFile, String> {
+    let open = || connect(id)?.open(path);
+    open().or_else(|_| {
+        drop_live(id);
+        open()
+    })
 }
 
 /// Folders and .pkg files of `rel` (relative to the connection's folder; "" = it), folders first.

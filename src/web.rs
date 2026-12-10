@@ -723,6 +723,8 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         ("POST", "/api/install/delete-source") => delete_source(state, body),
         ("GET", "/api/shares") => reply(200, "application/json", crate::shares::list_json().to_string()),
         ("POST", "/api/install/net") => post_install_net(body),
+        ("GET", p) if p.starts_with("/api/netlib/") => get_netlib(&p["/api/netlib/".len()..]),
+        ("POST", "/api/netlib/scan") => post_netlib_scan(body),
         ("POST", "/api/shares") => post_share(body),
         ("POST", "/api/shares/delete") => post_share_delete(body),
         ("POST", "/api/shares/browse") => post_share_browse(body),
@@ -1414,6 +1416,28 @@ fn post_install_net(body: &[u8]) -> Reply {
     match crate::install::enqueue(crate::install::Item::Net(pkg, net)) {
         Ok(()) => no_content(),
         Err((code, msg)) => reply(code, "text/plain", msg),
+    }
+}
+
+/// GET /api/netlib/<share id>: the cached library of a share (no network access).
+fn get_netlib(id: &str) -> Reply {
+    // Only an id of a saved share: it names the cache file.
+    if crate::shares::root_dir(id).is_err() {
+        return reply(404, "text/plain", "unknown share");
+    }
+    reply(200, "application/json", crate::netlib::view(id).to_string())
+}
+
+/// POST /api/netlib/scan, body = {id}: scans the share in the background (progress in GET /api/netlib/<id>).
+fn post_netlib_scan(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match crate::netlib::start(v["id"].as_str().unwrap_or_default()) {
+        Ok(()) => no_content(),
+        Err(e) if e.contains("already running") => reply(409, "text/plain", e),
+        Err(e) => reply(404, "text/plain", e),
     }
 }
 
