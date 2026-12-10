@@ -1461,6 +1461,18 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 @media (hover: hover) { .netmain:hover .bpname b { text-decoration: underline; } }
 @media (hover: none) { .card:hover { -webkit-transform: none; transform: none; } .card:hover:after { box-shadow: none; } }
 
+/* Banners: a soft rounded card with a status dot, instead of a flat coloured bar. */
+.banner { position: relative; padding: var(--space-3) var(--space-5) var(--space-3) 3.2rem; border-radius: var(--radius-lg); border: 1px solid transparent; font-size: 1.1rem; line-height: 1.4; }
+.banner:before { content: "!"; position: absolute; left: var(--space-4); top: 50%; width: 1.5rem; height: 1.5rem; margin-top: -0.75rem; border-radius: 999px; text-align: center; font: 700 0.95rem/1.5rem var(--font-ui, inherit); background: currentColor; }
+.banner:after { content: ""; }
+.banner.warn { --bn: #e9a53a; border-color: rgba(233, 165, 58, 0.35); }
+.banner.warn:before { background: var(--bn); color: #2a1b03; }
+.banner.ok { --bn: var(--accent); border-color: var(--line); }
+.banner.ok:before { content: "i"; background: var(--accent); color: var(--accent-ink); }
+.banner:not(.warn):not(.ok) { border-color: rgba(240, 94, 94, 0.4); }
+.banner:not(.warn):not(.ok):before { background: var(--danger); color: var(--bg); }
+#update.show { padding-right: var(--space-4); }
+
 /* Shares as tabs: one pill per share, the open one filled; its space meter and an options gear sit at the end of the line. */
 .netstrip { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
 .nettabs { display: flex; flex-wrap: wrap; gap: var(--space-2); }
