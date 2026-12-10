@@ -1407,4 +1407,4 @@ details_url. The ELF must be named `kraken-mount.elf`. Written with printf, then
 
 ## Name
 
-The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Internal names stay Kraken (`/data/martosloader`, `kraken.log`, `KRKN00001`, payload path), so existing data and registrations keep working.
+The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Data lives in `/data/martosloader` (`martosloader.log`, `martosloader.elf`, mounts under `/mnt/martosloader`); `KRKN00001` (the tile id) and the in-game names `kraken.image`/`kraken.pkg` stay, since the tile registration and ampr-emu-ng depend on them. An older install's `/data/krakenmount` has to be renamed by hand, with no mount active.
