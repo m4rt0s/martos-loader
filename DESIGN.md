@@ -1426,3 +1426,5 @@ Library tiles show `TITLE_ID - size` and, below, `v<version>`, like the network 
 
 Banners are soft rounded cards with a status dot (amber `!` for warnings, blue `i` for notices, red `!` for errors) and a thin tinted border.
 
+The library toolbar is one row of same-height pills: search, sort (its label inside the pill), the missing-only filter, then Folders and Scan (Scan in the accent colour) after a divider. The share form has room under Save and Cancel.
+
