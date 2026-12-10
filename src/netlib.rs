@@ -113,7 +113,7 @@ pub fn view(id: &str) -> Value {
                 .collect();
             games.push(json!({
                 "id": format!("{folder}|{tid}"), "folder": folder, "title_id": tid, "name": head["name"],
-                "version": head["version"], "mtime": pkgs.iter().map(|p| p["mtime"].as_i64().unwrap_or(0)).max().unwrap_or(0), "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
+                "version": head["version"], "mtime": pkgs.iter().map(|p| p["mtime"].as_i64().unwrap_or(0)).chain(f["dir_mtime"].as_i64()).max().unwrap_or(0), "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
                 "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "cover": std::fs::metadata(cover_path(id, &tid)).is_ok_and(|m| m.len() > 0),
                 "pkgs": rows,
             }));
@@ -226,15 +226,15 @@ fn run(id: &str) -> Result<(), String> {
     let (old, old_scanned) = load(id);
     let mut folders = Folders::new();
     // Work: every subfolder, and the .pkg files loose in the root (folder "").
-    let mut work: Vec<(String, Vec<PkgFile>)> = vec![(String::new(), pkg_files(top.iter().filter(|e| !e.is_dir).cloned().collect()))];
-    let dirs: Vec<String> = top.iter().filter(|e| e.is_dir).map(|e| e.name.clone()).collect();
+    let mut work: Vec<(String, Vec<PkgFile>, i64)> = vec![(String::new(), pkg_files(top.iter().filter(|e| !e.is_dir).cloned().collect()), 0)];
+    let dirs: Vec<(String, i64)> = top.iter().filter(|e| e.is_dir).map(|e| (e.name.clone(), e.mtime)).collect();
     set_progress(id, |p| p.total = dirs.len() + 1);
-    for d in &dirs {
+    for (d, dir_mtime) in &dirs {
         set_progress(id, |p| p.current = d.clone());
-        work.push((d.clone(), pkg_files(crate::shares::list_path(id, &join(&root, d))?)));
+        work.push((d.clone(), pkg_files(crate::shares::list_path(id, &join(&root, d))?), *dir_mtime));
     }
     let mut failed = 0;
-    for (n, (folder, files)) in work.into_iter().enumerate() {
+    for (n, (folder, files, dir_mtime)) in work.into_iter().enumerate() {
         set_progress(id, |p| {
             p.done = n;
             p.current = folder.clone();
@@ -242,7 +242,9 @@ fn run(id: &str) -> Result<(), String> {
         let sig = signature(&files);
         if let Some(o) = old.get(&folder).filter(|o| o["sig"] == sig.as_str()) {
             ensure_covers(id, &root, &folder, o["pkgs"].as_array().map_or(&[][..], Vec::as_slice));
-            folders.insert(folder, o.clone());
+            let mut o = o.clone();
+            o["dir_mtime"] = json!(dir_mtime);
+            folders.insert(folder, o);
         } else if !files.is_empty() {
             let mut pkgs = Vec::new();
             let mut ok = true;
@@ -260,7 +262,7 @@ fn run(id: &str) -> Result<(), String> {
             // A folder that failed to read is left out (and read again next scan).
             if ok {
                 ensure_covers(id, &root, &folder, &pkgs);
-                folders.insert(folder, json!({"sig": sig, "pkgs": pkgs}));
+                folders.insert(folder, json!({"sig": sig, "dir_mtime": dir_mtime, "pkgs": pkgs}));
             } else {
                 failed += 1;
             }
