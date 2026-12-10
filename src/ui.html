@@ -920,6 +920,15 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .row textarea { display: block; width: 100%; min-height: 5.5rem; margin-top: var(--space-3); font-family: var(--font-mono); font-size: 1.1rem; resize: vertical; }
 .row input[type="text"], .row input[type="password"] { width: 20rem; max-width: 100%; }
 .netadd { margin-top: var(--space-3); }
+.bprow.netshare { flex-wrap: nowrap; padding: var(--space-1) 0; gap: var(--space-2); }
+.netmain { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--space-3); height: auto; padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; }
+.bprow .netmain { flex: 1 1 0; width: auto; min-width: 0; overflow: hidden; }
+.netmain:hover, .netmain:focus { background: var(--control-hover); }
+.netmain .bpname { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.netmain .bpname span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-btn { flex: none; }
+.icon-btn { display: inline-flex; align-items: center; gap: var(--space-1); width: auto; min-width: 2.6rem; height: 2.6rem; padding: 0 var(--space-2); justify-content: center; }
+.icon-btn .neticon { width: 1.3rem; height: 1.3rem; }
 .netbtns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
 .nlgrid { padding-top: var(--space-1); }
@@ -6083,7 +6092,9 @@ var NET_ICON = {
   server: ['M4.5 4h15A1.5 1.5 0 0 1 21 5.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 9.5v-4A1.5 1.5 0 0 1 4.5 4z', 'M4.5 13h15a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-4A1.5 1.5 0 0 1 4.5 13z', 'M7 7.5h.01M7 16.5h.01'],
   folder: ['M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z'],
   file: ['M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M14 3v4h4'],
-  more: ['M9 6l6 6-6 6']
+  more: ['M9 6l6 6-6 6'],
+  edit: ['M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16z', 'M14 6l4 4'],
+  trash: ['M4 7h16', 'M9 7V4h6v3', 'M6 7l1 13h10l1-13', 'M10 11v5M14 11v5']
 };
 // "192.168.0.10 · Juegos / PS5 PKGs · juan"
 function netSub(c) {
@@ -6104,18 +6115,25 @@ function renderNet() {
   var box = $('netlist');
   box.textContent = '';
   shares.forEach(function (c) {
-    var row = el('div', 'bprow'), name = el('div', 'bpname');
-    row.appendChild(netIcon(NET_ICON.server));
+    var row = el('div', 'bprow netshare'), main = el('button', 'netmain'), name = el('div', 'bpname');
+    main.type = 'button';
+    main.title = t('netOpen');
+    main.appendChild(netIcon(NET_ICON.server));
     name.appendChild(el('b', null, c.name));
     name.appendChild(el('span', null, netSub(c)));
-    row.appendChild(name);
-    var b1 = el('button', 'small primary', t('netOpen')), b2 = el('button', 'small', t('netEdit')),
-      b3 = el('button', 'small danger', netAsk === c.id ? t('netSure') : t('netDelete'));
-    b1.type = b2.type = b3.type = 'button';
-    b1.onclick = function () { netLibOpen(c); };
+    main.appendChild(name);
+    main.onclick = function () { netLibOpen(c); };
+    row.appendChild(main);
+    var armed = netAsk === c.id;
+    var b2 = el('button', 'small icon-btn'), b3 = el('button', 'small icon-btn danger' + (armed ? ' armed' : ''));
+    b2.type = b3.type = 'button';
+    b2.appendChild(netIcon(NET_ICON.edit)); b3.appendChild(netIcon(NET_ICON.trash));
+    b2.title = b2.name = t('netEdit'); b3.title = armed ? t('netSure') : t('netDelete');
+    b2.setAttribute('aria-label', t('netEdit')); b3.setAttribute('aria-label', b3.title);
+    if (armed) b3.appendChild(el('span', null, t('netSure')));
     b2.onclick = function () { netForm(c); };
     b3.onclick = function () { netDelete(c); };
-    row.appendChild(b1); row.appendChild(b2); row.appendChild(b3);
+    row.appendChild(b2); row.appendChild(b3);
     box.appendChild(row);
   });
   $('netnone').hidden = shares.length > 0;
