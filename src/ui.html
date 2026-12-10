@@ -6340,7 +6340,7 @@ function renderNet() {
     main.setAttribute('aria-pressed', String(!!nl && nl.c.id === c.id));
     main.appendChild(netIcon(NET_ICON.server));
     name.appendChild(el('b', null, c.name));
-    name.appendChild(el('span', null, netSub(c)));
+    main.title = t('netOpen') + ' - ' + netSub(c);
     main.appendChild(name);
     main.onclick = function () { netLibOpen(c); };
     row.appendChild(main);
