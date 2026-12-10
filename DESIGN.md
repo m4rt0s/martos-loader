@@ -1431,3 +1431,5 @@ The library toolbar is one row of same-height pills: search, sort (its label ins
 Installing while a game runs: every install button (library sheet, Install tab, Files, share browser and share library) first asks, through the confirm dialog, `Install now` / `Wait until it closes` / `Cancel`. Wait is the old behaviour: the job queues and `install::run` polls `State::paused()` until the game exits. Install now first sends `POST /api/install/now` (204), which sets `install::NOW`; `run` then skips that wait, for the queued and running jobs, and the worker clears the flag when the queue runs empty.
 
 A cancelled install shows in the dock for 3 s as `Cancelled` (grey bar at the progress it had), not as a green 100% `Installed`.
+
+The install progress (dock and In progress tab) adds the transfer speed, worked out in the UI from the bytes done between polls and smoothed; it is hidden when nothing moves.
