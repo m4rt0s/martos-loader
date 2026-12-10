@@ -21,7 +21,8 @@ void km_smb_disconnect(void *ctx);
 void km_smb_error(void *ctx, char *buf, size_t len);
 int km_smb_stat(void *ctx, const char *path, uint64_t *size, int *is_dir, int64_t *mtime);
 void *km_smb_opendir(void *ctx, const char *path);
-int km_smb_readdir(void *ctx, void *dir, char *name, size_t name_len, uint64_t *size, int *is_dir);
+int km_smb_readdir(void *ctx, void *dir, char *name, size_t name_len, uint64_t *size, int *is_dir, int64_t *mtime);
+int km_smb_statvfs(void *ctx, const char *path, uint64_t *total, uint64_t *avail);
 void km_smb_closedir(void *ctx, void *dir);
 void *km_smb_open(void *ctx, const char *path, uint64_t *size);
 int64_t km_smb_pread(void *ctx, void *fh, uint8_t *buf, uint32_t count, uint64_t offset);
@@ -83,15 +84,27 @@ void *km_smb_opendir(void *ctx, const char *path) {
 }
 
 /* 1 = an entry (name copied; "." and ".." skipped), 0 = end. */
-int km_smb_readdir(void *ctx, void *dir, char *name, size_t name_len, uint64_t *size, int *is_dir) {
+int km_smb_readdir(void *ctx, void *dir, char *name, size_t name_len, uint64_t *size, int *is_dir, int64_t *mtime) {
     struct smb2dirent *e;
     while ((e = smb2_readdir(ctx, dir)) != NULL) {
         if (!strcmp(e->name, ".") || !strcmp(e->name, "..")) continue;
         put(name, name_len, e->name);
         *size = e->st.smb2_size;
         *is_dir = e->st.smb2_type == SMB2_TYPE_DIRECTORY;
+        *mtime = (int64_t)e->st.smb2_mtime;
         return 1;
     }
+    return 0;
+}
+
+/* Total and available bytes of the share the path is on. */
+int km_smb_statvfs(void *ctx, const char *path, uint64_t *total, uint64_t *avail) {
+    struct smb2_statvfs v;
+    int rc = smb2_statvfs(ctx, path, &v);
+    if (rc < 0) return rc;
+    uint64_t unit = v.f_frsize ? v.f_frsize : v.f_bsize;
+    *total = v.f_blocks * unit;
+    *avail = v.f_bavail * unit;
     return 0;
 }
 

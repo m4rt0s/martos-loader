@@ -214,6 +214,15 @@ pub fn is_pkg(name: &str) -> bool {
     name.len() > 4 && name[name.len() - 4..].eq_ignore_ascii_case(".pkg")
 }
 
+/// {total, free} bytes of the share (one retry on a new session).
+pub fn space(id: &str) -> Result<Value, String> {
+    let (total, free) = connect(id).and_then(|s| s.space()).or_else(|_| {
+        drop_live(id);
+        connect(id)?.space()
+    })?;
+    Ok(json!({"total": total, "free": free}))
+}
+
 /// The connection's folder inside the share ("" = the root).
 pub fn root_dir(id: &str) -> Result<String, String> {
     conn(id).map(|c| c.dir)
@@ -261,7 +270,7 @@ pub fn browse(id: &str, rel: &str) -> Result<Value, String> {
         "path": rel,
         "entries": rows.iter().map(|e| {
             let job = (!e.is_dir).then(|| job_id(&c, &format!("{rel}/{}", e.name)));
-            json!({"name": e.name, "is_dir": e.is_dir, "size": e.size, "job": job})
+            json!({"name": e.name, "is_dir": e.is_dir, "size": e.size, "mtime": e.mtime, "job": job})
         }).collect::<Vec<_>>(),
     }))
 }

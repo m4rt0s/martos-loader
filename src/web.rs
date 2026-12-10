@@ -728,6 +728,7 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         ("POST", "/api/shares") => post_share(body),
         ("POST", "/api/shares/delete") => post_share_delete(body),
         ("POST", "/api/shares/browse") => post_share_browse(body),
+        ("POST", "/api/shares/space") => post_share_space(body),
         ("GET", "/api/ampr") => reply(200, "application/json", crate::ampr_status().to_string()),
         // The UI's "Update now": forced, one attempt, answered when done (one thread per request).
         ("POST", "/api/ampr/update") => match crate::ampr_update(state, true, 1) {
@@ -1463,6 +1464,21 @@ fn post_share_delete(body: &[u8]) -> Reply {
 
 /// POST /api/shares/browse, body = {id, path}: the folders and .pkg files of a path of a saved share
 /// (blocks while the server answers: one thread per request, SMB timeout 30 s).
+fn post_share_space(body: &[u8]) -> Reply {
+    let v = match json_body(body) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let id = v["id"].as_str().unwrap_or_default();
+    match crate::shares::space(id) {
+        Ok(r) => reply(200, "application/json", r.to_string()),
+        Err(e) => {
+            log!("shares {id}: space failed: {e}");
+            reply(502, "text/plain", e)
+        }
+    }
+}
+
 fn post_share_browse(body: &[u8]) -> Reply {
     let v = match json_body(body) {
         Ok(v) => v,
