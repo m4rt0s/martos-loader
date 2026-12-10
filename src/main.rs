@@ -17,6 +17,7 @@ mod fan;
 mod files;
 mod launch;
 mod net;
+mod netlib;
 mod register;
 mod scan;
 mod shares;

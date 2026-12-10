@@ -780,6 +780,17 @@ mtime stamp over SMB); a read error fails the job. The content id of the header 
 update record check. A package on a share is never deleted after install (`install_delete_source` logs and keeps it).
 Everything else (queue, status polls, cancel, space check, markers) is the local path's.
 
+#### Library of a share (`src/netlib.rs`)
+Each folder directly in a connection's folder is a game's folder (the `.pkg` files loose in the root count as folder
+""). A scan (`POST /api/netlib/scan`, one thread per share, one at a time per share) lists every folder, and reads the
+headers of the `.pkg` files of the folders whose signature (names and sizes of their `.pkg` files) changed since the
+cache: `scan::class_from` over `SmbFile`, which gives kind, content id, title id, name and version. The result is cached
+in `/data/krakenmount/netlib/<share id>.json` (`{scanned, folders: {name: {sig, pkgs}}}`, written every 10 folders and at
+the end), removed when the share is edited or deleted. A folder that fails to read is left out and read again by the
+next scan. `GET /api/netlib/<share id>` answers from the cache without touching the network. One game per (folder,
+title id): its base package gives the name and version; patches and DLC of the same title id are listed under it. The
+scan shares the share's one SMB session with browsing and installs, so it slows a running install's reads.
+
 ## Crash report (`src/crash.rs`)
 When an app crashes, the console writes `/user/devlog/system/sce_coredumps.0/<TID>_<n>/` (also seen as
 `/devlog/...`) with `prosperocore-<n>-0x<pid>-<process>.prosperodmp` inside, and deletes the folder
@@ -1027,6 +1038,7 @@ pub fn appinst_busy() -> bool;                                      // a long sc
 pub fn serve_conn(conn: std::net::TcpStream, head: &str);           // a loopback GET|HEAD /pkg/... from web.rs
 // shares.rs: list_json, upsert(&Value), delete(id), connect(id) -> Arc<smb::Share>, drop_live(id), browse(id, rel)
 // shares.rs also: net_package(id, rel) -> (scan::Package, install::NetRef); install.rs: Item::Net(Package, NetRef)
+// netlib.rs: view(id) -> Value, start(id) -> Result<(), String>, forget(id)
 // ps5/smb.c: km_smb_connect/disconnect/error/stat/opendir/readdir/closedir/open/pread/close (libsmb2, src/smb.rs)
 // ps5/installer.c: km_appinst_begin/end, km_pkg_install, km_pkg_status, km_addcont_installed, km_pkg_cancel
 
@@ -1307,6 +1319,10 @@ answers, and two copies would scan at once. The install fails and its marker mea
   share, user, pass?, domain, dir}` -> the saved row (400 with the reason); `POST /api/shares/delete`, body `{id}` -> 204
   (404 unknown); `POST /api/shares/browse`, body `{id, path}` -> `{path, entries: [{name, is_dir, size}]}` (502 with the
   SMB error). `path` is relative to the share's `dir`; a `.pkg` entry carries `job`, its install job id.
+- `GET /api/netlib/<share id>` -> `{state: "idle"|"scanning", done, total, current, error, scanned (epoch s|null), games:
+  [{id, folder, title_id, name, version, size, has_base, pkgs: [{file, path, size, kind: base|patch|dlc, version, name,
+  content_id}]}]}` from the cache (404 unknown share); `POST /api/netlib/scan`, body `{id}` -> 204, 409 while it runs.
+  A package's `path` is what `POST /api/install/net` takes.
 - `POST /api/install/net`, body `{id, path}` (a share id; the `.pkg`'s path relative to the share's `dir`) -> 204 once
   queued; 400 (not a package / unreadable), 409 (already queued) and the other `enqueue` refusals as `POST /api/install`.
 - `POST /api/install/cancel` -> 204; 404 when nothing runs (also once the job returned: its result is recorded and
