@@ -1441,6 +1441,14 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .instdock { border-radius: 22px; }
 @media (max-width: 699px) { .group { padding: 0 var(--space-3); } #netlib { padding: 0 var(--space-3); } }
 #netlib .nlbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+/* A share is one soft row: icon and name, space meter, then edit/delete; the open one shows a blue name and dot, not a second pill. */
+.bprow.netshare { background: var(--surface-2); border-top: 0; border-radius: var(--radius-lg); padding: var(--space-2) var(--space-3); margin: var(--space-3) 0; }
+.bprow.netshare:first-child { margin-top: var(--space-3); }
+.bprow .netmain, .netmain:hover, .netmain:focus { background: transparent; border-radius: var(--radius); }
+.netmain.sel { background: transparent; }
+.netmain.sel .bpname b { color: var(--accent); }
+.netmain.sel .bpname b:before { content: ""; display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.5rem; border-radius: 50%; background: var(--accent); vertical-align: 0.05rem; }
+@media (hover: hover) { .netmain:hover .bpname b { text-decoration: underline; } }
 @media (hover: none) { .card:hover { -webkit-transform: none; transform: none; } .card:hover:after { box-shadow: none; } }
 </style>
 </head>
