@@ -77,7 +77,7 @@ pub struct Settings {
 }
 
 pub const UI_THEMES: &[&str] = &["dark", "light"];
-pub const UI_SCHEMES: &[&str] = &["abyss", "ember", "moss", "cobalt", "dusk", "rose", "sand", "volt", "mono"];
+pub const UI_SCHEMES: &[&str] = &["console", "abyss", "ember", "moss", "cobalt", "dusk", "rose", "sand", "volt", "mono"];
 pub const FAN_SCOPES: &[&str] = &["games", "always"];
 pub const WEB_UIS: &[&str] = &["all", "loopback"];
 /// The console's own fan target ("Default").
@@ -148,7 +148,7 @@ impl Default for Settings {
             debug: false,
             web_ui: "all".into(),
             ui_theme: "dark".into(),
-            ui_scheme: "abyss".into(),
+            ui_scheme: "console".into(),
             ui_sidebar_collapsed: true,
             ui_lang: String::new(),
             fan_on: false,
@@ -194,7 +194,7 @@ const HELP: &[(&str, &str)] = &[
     ("debug", "true = klog capture to /data/martosloader/klog.txt and the /file/data/... route"),
     ("web_ui", "who reaches the web UI on port 8097: \"all\" = every host, \"loopback\" = only this console's browser (127.0.0.1); read at start. Switching to loopback from a remote browser locks it out: switch back in the console's browser"),
     ("ui_theme", "web UI theme: \"dark\" or \"light\""),
-    ("ui_scheme", "web UI color scheme: \"abyss\", \"ember\", \"moss\", \"cobalt\", \"dusk\", \"rose\", \"sand\", \"volt\" or \"mono\""),
+    ("ui_scheme", "web UI color scheme: \"console\", \"abyss\", \"ember\", \"moss\", \"cobalt\", \"dusk\", \"rose\", \"sand\", \"volt\" or \"mono\""),
     ("ui_sidebar_collapsed", "true = the web UI sidebar shows icons only"),
     ("ui_lang", "web UI language: \"\" = the browser's, or en, ru, zh, de, es, fr, ja, pt, it, ko, ar"),
     ("fan_on", "true = Martos Loader sets the fan target temperature (/dev/icc_fan; the console's own controller stays on)"),
