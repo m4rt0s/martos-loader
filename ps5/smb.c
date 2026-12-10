@@ -91,7 +91,8 @@ int km_smb_readdir(void *ctx, void *dir, char *name, size_t name_len, uint64_t *
         put(name, name_len, e->name);
         *size = e->st.smb2_size;
         *is_dir = e->st.smb2_type == SMB2_TYPE_DIRECTORY;
-        *mtime = (int64_t)e->st.smb2_mtime;
+        /* The later of created and modified: a file copied to the share keeps its old mtime but gets a new birth time. */
+        *mtime = (int64_t)(e->st.smb2_btime > e->st.smb2_mtime ? e->st.smb2_btime : e->st.smb2_mtime);
         return 1;
     }
     return 0;
