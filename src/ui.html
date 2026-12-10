@@ -1421,7 +1421,7 @@ button.primary:hover { opacity: 0.9; }
 .filters { margin-bottom: var(--space-6); }
 /* Game tiles: the art is the tile. No card behind it; the name sits under the art in plain type. */
 .card { overflow: visible; background: transparent; box-shadow: none; -webkit-mask-image: none; border-radius: var(--radius-lg); }
-.card .cover { border-radius: var(--radius-lg); overflow: hidden; -webkit-mask-image: -webkit-radial-gradient(white, black); box-shadow: var(--shadow); }
+.card .cover { border-radius: var(--radius-lg); overflow: hidden; box-shadow: 0 0.25rem 0.8rem rgba(0, 2, 3, 0.35); }
 .card:after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 0; padding-bottom: 100%; border-radius: var(--radius-lg); pointer-events: none;
   -webkit-transition: box-shadow var(--dur) var(--ease-out); transition: box-shadow var(--dur) var(--ease-out); }
 .card .info { background: transparent; padding: var(--space-3) var(--space-1) var(--space-1); }
@@ -1433,7 +1433,7 @@ button.primary:hover { opacity: 0.9; }
 .card .running-pill, .card.img .running-pill { top: 2.2rem; }
 .card .status-pill[hidden] + .running-pill, .card.img .status-pill[hidden] + .running-pill { top: var(--space-2); }
 html.kbd .card:focus, .card:hover { -webkit-transform: translateY(-0.3rem) scale(1.03); transform: translateY(-0.3rem) scale(1.03); }
-html.kbd .card:focus:after, .card:hover:after { box-shadow: 0 0 0 0.22rem var(--focus), 0 0.9rem 2rem rgba(0, 0, 0, 0.45); }
+html.kbd .card:focus:after, .card:hover:after { box-shadow: 0 0 0 0.22rem var(--focus); }
 html.kbd .card:focus .info, .card:hover .info { background: transparent; }
 html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h3, .card:hover .info p { color: var(--ink); }
 /* Panels: game sheet, dialogs, groups, the install dock. */
@@ -5100,6 +5100,8 @@ function gameHue(id) {
 function makeCover() {
   var cover = el('div', 'cover'), ini = el('div', 'ini'), img = el('img');
   img.alt = '';
+  img.loading = 'lazy';
+  img.decoding = 'async';
   img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:none';
   cover.appendChild(ini);
   cover.appendChild(img);
@@ -6667,7 +6669,7 @@ function nlCover(g) {
   cv.appendChild(el('div', 'ini', initials(g.name)));
   if (g.cover) {
     var img = el('img'), url = '/api/netlib/' + encodeURIComponent(nl.c.id) + '/cover/' + encodeURIComponent(g.title_id);
-    img.alt = ''; img.src = url;
+    img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.src = url;
     img.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover;display:none';
     img.onload = function () { img.style.display = 'block'; };
     cv.appendChild(img);
