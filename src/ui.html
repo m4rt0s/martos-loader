@@ -949,7 +949,7 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .dialog p { margin-bottom: var(--space-5); color: var(--ink-2); overflow-wrap: break-word; }
 .dialog .btns { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
 /* ---------- Settings: grouped cards, every change applies at once ---------- */
-.settings { max-width: 60rem; }
+.settings { max-width: 72rem; }
 .settings-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-5); }
 .settings-top h2 { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
 .msg { min-height: 1.2em; color: var(--muted); font-size: 1.1rem; overflow-wrap: break-word; }
@@ -1412,7 +1412,9 @@ html[data-scheme="console"][data-theme="dark"] .content { background: transparen
 .seg-opt[aria-pressed="true"] .count { background: var(--bg); color: var(--ink); }
 .count { border-radius: 999px; }
 .search { height: 2.9rem; border-radius: 999px; background-color: var(--surface); width: 24rem; }
-button, a.button { border-radius: 999px; }
+button, a.button { border-radius: var(--radius); }
+.rail .rail-item, button.small, button.primary, button.danger, .sheet-side button, .dialog button, .top-actions button, .btns button, .nltools button, .itabs button { border-radius: 999px; }
+button.preset, button.card, .instdock, .bprow .netmain { border-radius: var(--radius-lg); }
 button.primary { background: var(--accent); color: var(--accent-ink); }
 button.primary:hover { opacity: 0.9; }
 .filters { margin-bottom: var(--space-6); }
@@ -1437,6 +1439,8 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .sheet, .dialog { border-radius: 28px; }
 .group { border-radius: var(--radius-lg); }
 .instdock { border-radius: 22px; }
+@media (max-width: 699px) { .group { padding: 0 var(--space-3); } #netlib { padding: 0 var(--space-3); } }
+#netlib .nlbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 @media (hover: none) { .card:hover { -webkit-transform: none; transform: none; } .card:hover:after { box-shadow: none; } }
 </style>
 </head>
