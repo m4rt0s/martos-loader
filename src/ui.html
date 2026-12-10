@@ -1439,6 +1439,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
 .sheet, .dialog { border-radius: 28px; }
 .group { border-radius: var(--radius-lg); }
 .instdock { border-radius: 22px; }
+#fanview.settings { max-width: none; }
 @media (max-width: 699px) { .group { padding: 0 var(--space-3); } #netlib { padding: 0 var(--space-3); } }
 #netlib .nlbar { border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .nlbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-5); }
@@ -1496,7 +1497,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
       <span class="rail-label" data-i18n="installTab">Install</span>
       <span class="rail-pct" id="railpct" hidden></span>
     </button>
-    <button class="seg-opt rail-item" role="tab" id="tab-backports" aria-selected="false" aria-controls="backports" data-view="backports" type="button">
+    <button class="seg-opt rail-item" role="tab" id="tab-backports" hidden aria-selected="false" aria-controls="backports" data-view="backports" type="button">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4.5a2 2 0 0 1 4 0V6h4v4h-1.5a2 2 0 0 0 0 4H18v4h-4v-1.5a2 2 0 0 0-4 0V18H6v-4h1.5a2 2 0 0 0 0-4H6V6h4z"/></svg>
       <span class="rail-label" data-i18n="backportsTab">Backports</span>
     </button>
@@ -1504,7 +1505,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg>
       <span class="rail-label" data-i18n="storage">Storage</span>
     </button>
-    <button class="seg-opt rail-item" role="tab" id="tab-hidden" aria-selected="false" aria-controls="hiddengames" data-view="hiddengames" type="button">
+    <button class="seg-opt rail-item" role="tab" id="tab-hidden" hidden aria-selected="false" aria-controls="hiddengames" data-view="hiddengames" type="button">
       <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c5 0 8.5 4.5 9.5 7a12.6 12.6 0 0 1-2.8 3.9M6.3 6.3C4.3 7.7 3 9.7 2.5 12c1 2.5 4.5 7 9.5 7a9.7 9.7 0 0 0 5.2-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
       <span class="rail-label" data-i18n="hiddenTab">Hidden</span>
     </button>
@@ -1669,7 +1670,10 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
   <div class="settings">
     <div class="settings-top">
       <h2 data-i18n="hiddenTab">Hidden</h2>
-      <button class="small" id="hdall" type="button" data-i18n="hdUnhideAll">Unhide all</button>
+      <div>
+        <button class="small primary" id="hdback" type="button">← Settings</button>
+        <button class="small" id="hdall" type="button" data-i18n="hdUnhideAll">Unhide all</button>
+      </div>
     </div>
     <p class="bphint" data-i18n="hdHint">Hidden games are off the home screen and out of the library. Their files stay on the drive; Unhide brings a game back with the next scan.</p>
     <p class="msg err" id="hdmsg" role="alert"></p>
@@ -1708,7 +1712,10 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
   <div class="settings">
     <div class="settings-top">
       <h2 data-i18n="backportsTab">Backports</h2>
-      <button class="small danger" id="bpall" type="button" data-i18n="bpDeleteAll">Delete all</button>
+      <div>
+        <button class="small primary" id="bpback" type="button">← Settings</button>
+        <button class="small danger" id="bpall" type="button" data-i18n="bpDeleteAll">Delete all</button>
+      </div>
     </div>
     <p class="bphint" id="bphint" data-i18n="bpHint" data-args="dir=backports" data-wrap="dir=code">A folder named after a game's ID (e.g. PPSA08330) inside a backports folder of a scan root replaces that game's files at launch.</p>
     <div class="banner warn" id="bpoff" data-i18n="bpOff">Backports are off in Settings: none of these are applied.</div>
@@ -1885,6 +1892,12 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <div class="row"><span><span class="lbl" data-i18n="rulesTab">Scan rules</span>
       <span class="hint" data-i18n="scanRulesHint">Scan paths, and what the scan skips or brings back inside them.</span></span>
       <button class="small primary" id="scanrulesedit" type="button" data-i18n="scanRulesEdit">Edit</button></div>
+    <div class="row"><span><span class="lbl" data-i18n="backportsTab">Backports</span>
+      <span class="hint" data-i18n="bpRowHint">Per-game file replacements from a backports folder.</span></span>
+      <button class="small primary" id="bpopen" type="button" data-i18n="bpOpen">Open</button></div>
+    <div class="row"><span><span class="lbl" data-i18n="hiddenTab">Hidden</span>
+      <span class="hint" data-i18n="hdRowHint">Games hidden from the home screen and the library.</span></span>
+      <button class="small primary" id="hdopen" type="button" data-i18n="bpOpen">Open</button></div>
     <label class="row"><span class="lbl" data-i18n="scanInterval">Scan interval, seconds (1-3600)</span><input type="number" id="f_scan_interval_seconds" min="1" max="3600"></label>
     <label class="row"><span class="lbl" data-i18n="stabilityWait">Wait for a copy to finish, seconds (0-3600, 0 = off)</span><input type="number" id="f_stability_wait_seconds" min="0" max="3600"></label>
     <label class="row"><span class="lbl" data-i18n="scanDepth">Scan depth, folder levels below a scan root (1-5)</span><input type="number" id="f_scan_depth" min="1" max="5"></label>
@@ -2203,7 +2216,7 @@ var MSG = {
     gWeb: "Web UI access", webUiHint: "Who can open this page (port 8097). Applies at the next start of Martos Loader. Console only locks out every other device, this browser too if it is not on the console: undo it in the console's own browser.", webAll: "All devices", webLoop: "Console only (127.0.0.1)",
     gNotify: 'Notifications & log', gMaint: 'Maintenance', expandMenu: 'Expand menu', collapseMenu: 'Collapse menu',
     hideTitle: 'Hide {name}?', hideText: 'It leaves the home screen and the library. Its files stay at {path}; Unhide it from the Hidden screen.',
-    backportsTab: 'Backports', bpDeleteAll: 'Delete all', bpNone: 'No backports found.',
+    backportsTab: 'Backports', bpRowHint: 'Per-game file replacements from a backports folder.', bpOpen: 'Open', hdRowHint: 'Games hidden from the home screen and the library.', bpDeleteAll: 'Delete all', bpNone: 'No backports found.',
     kindImages: 'Images',
     bpHint: 'A folder named after a game\'s ID (e.g. PPSA08330) inside a {dir} folder of a scan root replaces that game\'s files at launch.',
     bpOff: 'Backports are off in Settings: none of these are applied.',
@@ -3161,7 +3174,7 @@ var MSG = {
     gWeb: "Acceso a la interfaz web", webUiHint: "Quién puede abrir esta página (puerto 8097). Se aplica en el próximo inicio de Martos Loader. «Solo la consola» deja fuera a los demás dispositivos, también a este navegador si no está en la consola: se deshace en el navegador de la propia consola.", webAll: "Todos los dispositivos", webLoop: "Solo la consola (127.0.0.1)",
     gNotify: 'Notificaciones y registro', gMaint: 'Mantenimiento', expandMenu: 'Expandir menú', collapseMenu: 'Contraer menú',
     hideTitle: '¿Ocultar {name}?', hideText: 'Sale de la pantalla de inicio y de la biblioteca. Sus archivos siguen en {path}; puedes mostrarlo de nuevo en la pantalla Ocultos.',
-    backportsTab: 'Backports', bpDeleteAll: 'Eliminar todos', bpNone: 'No se encontraron backports.',
+    backportsTab: 'Backports', bpRowHint: 'Sustituciones de ficheros por juego desde una carpeta backports.', bpOpen: 'Abrir', hdRowHint: 'Juegos ocultos de la pantalla de inicio y de la biblioteca.', bpDeleteAll: 'Eliminar todos', bpNone: 'No se encontraron backports.',
     kindImages: 'Imágenes',
     bpHint: 'Una carpeta con el ID de un juego (p. ej. PPSA08330) dentro de la carpeta {dir} de una ruta de escaneo sustituye archivos de ese juego al arrancarlo.',
     bpOff: 'Los backports están desactivados en Ajustes: no se aplica ninguno.',
@@ -4897,7 +4910,7 @@ if (navStart.q) query = navStart.q.trim();
 function saveNav() {
   if (!navReady) return;
   var tab = document.querySelector('.nav .seg-opt[aria-selected="true"]'), p = [];
-  var view = !$('rules').hidden ? 'rules' : tab ? tab.getAttribute('data-view') : 'library';
+  var view = !$('rules').hidden ? 'rules' : !$('backports').hidden ? 'backports' : !$('hiddengames').hidden ? 'hiddengames' : tab ? tab.getAttribute('data-view') : 'library';
   if (filter !== 'all') p.push('kind=' + encodeURIComponent(filter));
   if (driveFilter) p.push('drive=' + encodeURIComponent(driveFilter));
   if (query) p.push('q=' + encodeURIComponent(query));
@@ -4910,7 +4923,7 @@ function saveNav() {
 function restoreNav() {
   navReady = true;
   var tab = /^[a-z]+$/.test(navStart.view) && document.querySelector('.nav .seg-opt[data-view="' + navStart.view + '"]');
-  if (tab && (!tab.hidden || navStart.view === 'rules') && navStart.view !== 'library') setView(navStart.view);
+  if (tab && (!tab.hidden || isSub(navStart.view)) && navStart.view !== 'library') setView(navStart.view);
   if (navStart.game && findGame(navStart.game)) openModal(navStart.game);
   saveNav();
 }
@@ -5459,6 +5472,10 @@ function rulesBack() {
   loadRules(under && rulesData.parent ? rulesData.parent : '');
 }
 $('srback').onclick = function () { setView('settings'); $('scanrulesedit').focus(); };
+$('bpopen').onclick = function () { setView('backports'); };
+$('hdopen').onclick = function () { setView('hiddengames'); };
+$('hdback').onclick = function () { setView('settings'); $('hdopen').focus(); };
+$('bpback').onclick = function () { setView('settings'); $('bpopen').focus(); };
 $('srdrives').onclick = browseDrives;
 $('sradd').onclick = function () { if (rulesData && rulesData.path) scanPath(rulesData.path, true); };
 $('scanrulesedit').onclick = function () { rulesDir = ''; setView('rules'); };
@@ -7761,13 +7778,15 @@ $('faddbtn').onclick = function () {
   fanEditing = null;
   fanSaveGames(list);
 };
+// Screens opened from Settings: the Settings rail item stays selected while one is open.
+function isSub(v) { return v === 'rules' || v === 'backports' || v === 'hiddengames'; }
 function setView(v) {
   var opening = (v === 'settings' || v === 'fan') && $(v).hidden;
   var tabs = document.querySelectorAll('.nav .seg-opt');
   for (var i = 0; i < tabs.length; i++) {
     var on = tabs[i].getAttribute('data-view') === v;
     // The Scan rules tab is hidden: Settings stays the selected rail item while Scan rules is open.
-    tabs[i].setAttribute('aria-selected', String(on ? v !== 'rules' : v === 'rules' && tabs[i].id === 'tab-settings'));
+    tabs[i].setAttribute('aria-selected', String(on ? !isSub(v) : isSub(v) && tabs[i].id === 'tab-settings'));
     $(tabs[i].getAttribute('aria-controls')).hidden = !on;
   }
   if (opening) { loadSettings(); if (v === 'settings') loadQr(); }
@@ -7777,6 +7796,8 @@ function setView(v) {
   if (v === 'rules') loadRules(rulesDir);
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
   if (v === 'install') { loadInstall(); if (itab === 'net') { loadShares(); if (nl) nlRefresh(); } }
+  var back = (isRtl() ? '\u2192 ' : '\u2190 ') + t('settings');
+  setText($('bpback'), back); setText($('hdback'), back);
   renderInstallTab();
   renderDock();
   saveNav();
@@ -7981,6 +8002,12 @@ document.addEventListener('keydown', function (e) {
   }
   if (k === 'Escape' && t === $('q') && t.value) { e.preventDefault(); t.value = ''; setQuery(''); return; }
   if (k === '/' && !typing && !$('library').hidden) { e.preventDefault(); $('q').focus(); return; }
+  if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('backports').hidden) {
+    e.preventDefault(); setView('settings'); $('bpopen').focus(); return;
+  }
+  if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('hiddengames').hidden) {
+    e.preventDefault(); setView('settings'); $('hdopen').focus(); return;
+  }
   if ((k === 'Escape' || (k === 'Backspace' && !typing)) && !$('rules').hidden) {
     e.preventDefault(); rulesBack(); return;
   }
