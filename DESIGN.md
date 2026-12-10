@@ -1433,3 +1433,5 @@ Installing while a game runs: every install button (library sheet, Install tab, 
 A cancelled install shows in the dock for 3 s as `Cancelled` (grey bar at the progress it had), not as a green 100% `Installed`.
 
 The install progress (dock and In progress tab) adds the transfer speed, worked out in the UI from the bytes done between polls and smoothed; it is hidden when nothing moves.
+
+Scrolling the library stays cheap: covers load lazily and decode off the main thread, tiles carry no per-card mask and only a small shadow, and the hover/focus halo is a plain ring.
