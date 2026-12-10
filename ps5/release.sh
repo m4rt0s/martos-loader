@@ -12,9 +12,13 @@ ELF=target/ps5/kraken-mount.elf
 OUT=target/ps5/release; mkdir -p "$OUT"
 cp "$ELF" "$OUT/martosloader.elf"
 SUM=$(shasum -a 256 "$OUT/martosloader.elf" | cut -d' ' -f1)
+# Icon for Payload Manager: ps5/icon0.png at 128 px, inlined as a data URI.
+sips -z 128 128 ps5/icon0.png --out "$OUT/icon.png" >/dev/null
+printf '{\n  "icons": {\n    "martosloader": "data:image/png;base64,%s"\n  }\n}\n' "$(base64 < "$OUT/icon.png" | tr -d '\n')" > "$OUT/icons.json"
 cat > "$OUT/payloads.json" <<J
 {
   "name": "Martos Loader",
+  "icons_url": "icons.json",
   "payloads": [
     {
       "id": "martosloader",
@@ -27,12 +31,18 @@ cat > "$OUT/payloads.json" <<J
       "category": "Games",
       "author": "m4rt0s",
       "description": "Browse a NAS over SMB, see a cover library and install PS5 packages. Fork of Kraken Mount.",
-      "source": "https://github.com/$REPO"
+      "source": "https://github.com/$REPO",
+      "icon_key": "martosloader"
     }
   ]
 }
 J
 git push -q fork HEAD
-gh release create "$TAG" "$OUT/martosloader.elf" "$OUT/payloads.json" --repo $REPO --target "$(git rev-parse HEAD)" \
-  --title "Martos Loader $VER" --notes "Fork of Kraken Mount with the SMB library and install tabs. sha256 $SUM"
+FILES="$OUT/martosloader.elf $OUT/payloads.json $OUT/icons.json"
+if gh release view "$TAG" --repo $REPO >/dev/null 2>&1; then
+  gh release upload "$TAG" $FILES --repo $REPO --clobber
+else
+  gh release create "$TAG" $FILES --repo $REPO --target "$(git rev-parse HEAD)" \
+    --title "Martos Loader $VER" --notes "Fork of Kraken Mount with the SMB library and install tabs. sha256 $SUM"
+fi
 echo "payloads.json: https://github.com/$REPO/releases/latest/download/payloads.json"
