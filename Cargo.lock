@@ -249,7 +249,7 @@ dependencies = [
 
 [[package]]
 name = "martos-loader"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "martos-loader-pkg",
  "libc",
