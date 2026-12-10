@@ -4982,6 +4982,19 @@ function fmtSize(bytes) {
   if (n >= 1073741824) return (n / 1073741824).toFixed(2) + ' GB';
   return (n / 1048576).toFixed(n >= 104857600 ? 0 : 1) + ' MB';
 }
+// Transfer speed of the running install, from the bytes done between polls (smoothed); '' when idle or stalled.
+var spd = { id: null, t: 0, b: 0, rate: 0 };
+function instSpeed(c) {
+  if (!c || !c.total_bytes || c.error) return '';
+  var now = Date.now();
+  if (spd.id !== c.id || c.done_bytes < spd.b) spd = { id: c.id, t: now, b: c.done_bytes, rate: 0 };
+  else if (now - spd.t >= 1500) {
+    var r = (c.done_bytes - spd.b) / ((now - spd.t) / 1000);
+    spd.rate = spd.rate ? spd.rate * 0.6 + r * 0.4 : r;
+    spd.t = now; spd.b = c.done_bytes;
+  }
+  return spd.rate >= 1024 ? (spd.rate / 1048576).toFixed(spd.rate >= 104857600 ? 0 : 1) + ' MB/s' : '';
+}
 function gb(bytes) { return ((Number(bytes) || 0) / 1073741824).toFixed(1) + ' GB'; }
 function fmtTime(secs) { return secs ? new Date(secs * 1000).toLocaleString(dateLocale()) : t('notBuilt'); }
 // text: a function that renders the banner's text (kept for a language switch); omitted keeps the last one.
@@ -6269,7 +6282,7 @@ function renderDock() {
     setText($('idk-pct'), c.error ? '' : p + '%');
     $('idk-fill').style.width = p + '%';
     setText($('idk-phase'), t(c.error ? 'phFailed' : PHASES[c.phase] || 'phWait'));
-    setText($('idk-extra'), c.error || [c.total_bytes ? gb(c.done_bytes) + ' / ' + gb(c.total_bytes) : '', q.length ? t('idkQueued', { n: q.length }) : ''].filter(Boolean).join(' · '));
+    setText($('idk-extra'), c.error || [c.total_bytes ? gb(c.done_bytes) + ' / ' + gb(c.total_bytes) : '', instSpeed(c), q.length ? t('idkQueued', { n: q.length }) : ''].filter(Boolean).join(' · '));
   } else {
     box.className = 'instdock ' + (dockDone.fail ? 'fail' : dockDone.cancelled ? 'cancel' : 'ok');
     setText($('idk-name'), dockDone.name);
@@ -6292,7 +6305,7 @@ function renderInstall() {
     $('iphase').className = 'ijob-phase' + (c.error ? ' err' : '');
     setText($('iphase'), t(c.error ? 'phFailed' : PHASES[c.phase] || 'phWait'));
     $('ibarfill').style.width = p + '%';
-    setText($('ibytes'), c.error || (c.total_bytes ? t('iBytes', { done: gb(c.done_bytes), total: gb(c.total_bytes) }) : ''));
+    setText($('ibytes'), c.error || (c.total_bytes ? [t('iBytes', { done: gb(c.done_bytes), total: gb(c.total_bytes) }), instSpeed(c)].filter(Boolean).join(' · ') : ''));
     setText($('ipct'), c.error ? '' : p + '%');
   }
   $('iqueue').hidden = !q.length;
