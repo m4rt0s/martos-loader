@@ -948,6 +948,8 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
 .settings.wide { max-width: none; }
 /* Bigger tiles on a share's library: the version fits under the title id. */
+.nlbar { position: -webkit-sticky; position: sticky; top: 0; z-index: var(--z-raised); margin: 0 calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5) var(--space-3); background: var(--surface); }
+.nlbar .nltools { margin-bottom: 0; }
 .nlgrid { padding-top: var(--space-1); padding-bottom: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }
 .nlgrid .card .info p { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .nlgrid .card .info h3 { font-size: 1.05rem; }
@@ -1475,6 +1477,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
         <button class="small" type="button" id="netcancel" data-i18n="cancel">Cancel</button></div>
     </section>
     <section class="group" id="netlib" aria-labelledby="nl-title" hidden>
+      <div class="nlbar">
       <div class="nethead"><div class="netcrumbs"><b id="nl-title"></b><span class="sep" id="nl-state"></span></div>
         <div class="netbtns"><button class="small" type="button" id="nl-folders" data-i18n="netFolders">Folders</button>
           <button class="small" type="button" id="nl-scan" data-i18n="netScan">Scan</button></div></div>
@@ -1487,6 +1490,7 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
           <option value="small" data-i18n="nsrtSmall">Smallest first</option><option value="todo" data-i18n="nsrtTodo">Not installed first</option></select>
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></label>
         <div class="chips"><button class="seg-opt" type="button" id="nl-missing" aria-pressed="false" data-i18n="netMissing">Only what is missing</button></div>
+      </div>
       </div>
       <div class="grid nlgrid" id="nl-grid"></div>
       <p class="dstats ihint" id="nl-empty" hidden data-i18n="netLibEmpty">No games on this share yet.</p>
