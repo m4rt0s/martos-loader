@@ -421,7 +421,7 @@ A title with an installed copy (`/user/app/<TID>/app.pkg` or `/mnt/ext{0,1}/user
 ENOENT/ENOTDIR counts as one), a stamp source under `/user/app` (a console install run through ng), or no staged `/user/app/<TID>/sce_sys/param.json` is never removed (`register::is_ours`,
 rechecked every pass, logged once per run).
 Auto-update (ampr-emu-ng): at start, when `ampr_auto_update` is on (whatever `inject_ampr` says: pkg games always use the ampr dir), a background thread asks
-`https://api.github.com/repos/quer3q/ampr-emu-ng/releases/latest` (stable releases only; betas are
+`https://api.github.com/repos/m4rt0s/ampr-emu-ng/releases/latest` (stable releases only; betas are
 pre-releases and skipped). When its `tag_name` is newer than the installed version, it downloads the
 asset `libSceAmpr.sprx` (size must equal the asset size, max 16 MiB, ELF or SELF magic), writes a temp
 file in `/data/krakenmount`, chmod 0777, renames it to `/data/krakenmount/ampr/libSceAmpr.sprx`, records

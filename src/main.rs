@@ -588,7 +588,7 @@ fn bundled_ampr() -> Option<&'static (String, usize, u32)> {
 /// `<version> <len> <crc32>` of the copy we last wrote (v0.4.0: `<len> <crc32>`). Outside AMPR_DIR:
 /// every file there goes into fakelib/.
 const BUNDLED_MARK: &str = "/data/krakenmount/ampr.bundled";
-const AMPR_RELEASE_URL: &str = "https://api.github.com/repos/quer3q/ampr-emu-ng/releases/latest";
+const AMPR_RELEASE_URL: &str = "https://api.github.com/repos/m4rt0s/ampr-emu-ng/releases/latest";
 const AMPR_ASSET: &str = "libSceAmpr.sprx";
 
 fn mark_format(version: &str, len: usize, crc: u32) -> String {
