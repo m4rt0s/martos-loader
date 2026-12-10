@@ -1,13 +1,13 @@
 #!/bin/sh
 # Publish target/ps5/kraken-mount.elf as a GitHub release of the fork, with the payloads.json that
 # Payload Manager reads as a repo: https://github.com/m4rt0s/kraken-mount/releases/latest/download/payloads.json
-# Usage: ps5/release.sh <n>   (tag martos-<cargo version>.<n>; run ./ps5/build.sh first and commit)
+# Usage: ps5/release.sh   (tag = the Cargo version, no "v" so CI does not draft a second release;
+# bump Cargo.toml, run ./ps5/build.sh and commit first. The in-app updater reads this release too.)
 set -e
 cd "$(dirname "$0")/.."
 REPO=m4rt0s/kraken-mount
 BASE=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-N=${1:?usage: ps5/release.sh <n>}
-TAG="martos-$BASE.$N"; VER="$BASE-martos.$N"
+TAG="$BASE"; VER="$BASE"
 ELF=target/ps5/kraken-mount.elf
 OUT=target/ps5/release; mkdir -p "$OUT"
 cp "$ELF" "$OUT/martosloader.elf"
