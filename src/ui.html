@@ -1402,10 +1402,10 @@ html.kbd .sheet button.primary:focus { background: var(--accent); border-color: 
     <p class="bphint" data-i18n="iHint">Installs a package with the console's own installer. Base games are installed from their game sheet in the Library; patches and DLC found in the scan folders are listed here.</p>
     <p class="msg err" id="imsg" role="alert"></p>
     <div class="chips itabs" id="itabs" role="group" aria-label="Install" data-i18n-aria="installTab">
+      <button class="seg-opt" type="button" id="itab-net" data-itab="net"><span data-i18n="itNet">Network</span></button>
       <button class="seg-opt" type="button" id="itab-run" data-itab="run"><span data-i18n="itRun">Running</span></button>
       <button class="seg-opt" type="button" id="itab-pd" data-itab="pd"><span data-i18n="gPatches">Patches and DLC</span> <span class="count" id="itab-pd-n"></span></button>
       <button class="seg-opt" type="button" id="itab-kept" data-itab="kept"><span data-i18n="itKept">Already installed</span> <span class="count" id="itab-kept-n"></span></button>
-      <button class="seg-opt" type="button" id="itab-net" data-itab="net"><span data-i18n="itNet">Network</span></button>
     </div>
     <div class="ipane" data-ipane="run">
     <p class="dstats ihint" id="irunnone" data-i18n="irunNone">Nothing is installing right now.</p>
@@ -6047,7 +6047,7 @@ function renderInstall() {
   if (cfg) $('i_del').checked = cfg.install_delete_source === true;
 }
 // The Install screen's tabs: Running (with the After install switch) until another is chosen.
-var itab = 'run';
+var itab = 'net';
 function renderItabs(running, npd, nkept) {
   var cur = itab;
   each('#itabs .seg-opt', function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-itab') === cur)); });
@@ -7486,7 +7486,7 @@ function setView(v) {
   if (v === 'hiddengames') { live($('hdmsg'), null); loadHidden(); }
   if (v === 'rules') loadRules(rulesDir);
   if (v === 'files') { loadFiles(filesDir); pollFilesJob(); }
-  if (v === 'install') loadInstall();
+  if (v === 'install') { loadInstall(); if (itab === 'net') loadShares(); }
   renderInstallTab();
   saveNav();
 }
