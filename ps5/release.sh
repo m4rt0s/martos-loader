@@ -31,7 +31,7 @@ cat > "$OUT/payloads.json" <<J
       "checksum": "$SUM",
       "category": "Games",
       "author": "m4rt0s",
-      "description": "Browse a NAS over SMB, see a cover library and install PS5 packages. Fork of Martos Loader.",
+      "description": "Browse a NAS over SMB, see a cover library and install PS5 packages. Based on Kraken Mount.",
       "source": "https://github.com/$REPO",
       "icon_key": "martosloader"
     }
@@ -39,11 +39,16 @@ cat > "$OUT/payloads.json" <<J
 }
 J
 git push -q fork HEAD:main
+# Release notes: ps5/release-notes/<version>.md, Spanish first and then English (always), listing the changes.
+NOTES="ps5/release-notes/$TAG.md"
+[ -f "$NOTES" ] || { echo "missing $NOTES (write the changes in Spanish, then English)"; exit 1; }
+cp "$NOTES" "$OUT/notes.md"; printf '\nsha256 `%s`\n' "$SUM" >> "$OUT/notes.md"
 FILES="$OUT/martosloader.elf $OUT/payloads.json $OUT/icons.json"
 if gh release view "$TAG" --repo $REPO >/dev/null 2>&1; then
   gh release upload "$TAG" $FILES --repo $REPO --clobber
+  gh release edit "$TAG" --repo $REPO --notes-file "$OUT/notes.md"
 else
   gh release create "$TAG" $FILES --repo $REPO --target "$(git rev-parse HEAD)" \
-    --title "Martos Loader $VER" --notes "Fork of Martos Loader with the SMB library and install tabs. sha256 $SUM"
+    --title "Martos Loader $VER" --notes-file "$OUT/notes.md"
 fi
 echo "payloads.json: https://github.com/$REPO/releases/latest/download/payloads.json"
