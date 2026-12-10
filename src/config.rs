@@ -149,7 +149,7 @@ impl Default for Settings {
             web_ui: "all".into(),
             ui_theme: "dark".into(),
             ui_scheme: "abyss".into(),
-            ui_sidebar_collapsed: false,
+            ui_sidebar_collapsed: true,
             ui_lang: String::new(),
             fan_on: false,
             fan_target: 75,

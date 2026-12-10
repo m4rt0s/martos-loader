@@ -653,7 +653,7 @@ main { padding: var(--space-5) var(--gutter) var(--space-7); }
   padding: var(--space-4) var(--space-3); background: var(--rail);
   overflow-y: auto; overflow-x: hidden; z-index: var(--z-sticky);
 }
-.rail-head { display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--space-1) var(--space-5); }
+.rail-head { display: flex; align-items: center; justify-content: flex-end; padding: 0 var(--space-1) var(--space-2); }
 .brand { display: flex; align-items: center; margin: 0; }
 .brand img { width: 2.9rem; height: 2.9rem; border-radius: 50%; }
 button.rail-toggle { width: 2.4rem; height: 2.4rem; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
@@ -7068,7 +7068,7 @@ function readSettings() {
 // ---- UI settings and auto-save: every control posts on change, there is no Save button ----
 // POST /api/settings merges the keys it gets into config.toml: each save sends only what changed.
 var THEMES = ['dark', 'light'], SCHEMES = ['abyss', 'ember', 'moss', 'cobalt', 'dusk', 'rose', 'sand', 'volt', 'mono'];
-var uiNow = { ui_theme: 'dark', ui_scheme: 'abyss', ui_sidebar_collapsed: false };
+var uiNow = { ui_theme: 'dark', ui_scheme: 'abyss', ui_sidebar_collapsed: true };
 var cfg = null, saving = false, dirty = false, typeTimer = null, msgTimer = null;
 function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
 function applyUi(v) {
