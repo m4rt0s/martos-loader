@@ -398,12 +398,15 @@ fn native_error(code: u32, status: &str) -> String {
     }
 }
 
-/// 409 when `id` is queued or running, 400 for a patch whose game is not installed.
-fn admit(j: &Jobs, id: &str, kind: &str, game_installed: bool) -> Result<(), (u16, String)> {
-    if j.current.iter().chain(j.queue.iter()).any(|e| e.job.id == id) {
+/// 409 when `id` is queued or running, 400 for a patch whose game is neither installed nor queued
+/// (a base of the same title ahead of it installs first: the queue runs one job at a time, in order).
+fn admit(j: &Jobs, id: &str, kind: &str, title_id: &str, game_installed: bool) -> Result<(), (u16, String)> {
+    let all = || j.current.iter().chain(j.queue.iter());
+    if all().any(|e| e.job.id == id) {
         return Err((409, "already queued".into()));
     }
-    if kind == "patch" && !game_installed {
+    let base_ahead = all().any(|e| e.job.title_id == title_id && matches!(e.job.kind, "game" | "update"));
+    if kind == "patch" && !game_installed && !base_ahead {
         return Err((400, "install the game first".into()));
     }
     Ok(())
@@ -464,7 +467,7 @@ pub fn enqueue(item: Item) -> Result<(), (u16, String)> {
     if EJECTING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|d| id.starts_with(d.as_str())) {
         return Err((409, "the drive is being ejected".into()));
     }
-    admit(&j, &id, kind, crate::installed::is_installed(&src.title_id))?;
+    admit(&j, &id, kind, &src.title_id, crate::installed::is_installed(&src.title_id))?;
     let job = Job { id: id.clone(), title_id: src.title_id.clone(), name: src.title_name.clone(), kind,
         done_bytes: 0, total_bytes: src.size, phase: "wait", error: None };
     log!("install {}: queued {kind} {}", src.title_id, src.path.display());
