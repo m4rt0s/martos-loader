@@ -2063,6 +2063,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <p id="ctext"></p>
     <div class="btns">
       <button id="cno" type="button" data-i18n="cancel">Cancel</button>
+      <button id="cwait" type="button" hidden></button>
       <button id="cyes" class="danger" type="button"></button>
     </div>
   </div>
@@ -2162,6 +2163,7 @@ var MSG = {
     sizesNone: 'Sizes unavailable', sizesLoading: 'Loading sizes...',
     // Dialogs
     cancel: 'Cancel',
+    igTitle: 'A game is running', igText: '{name} is open. Installing now can make it stutter or lag. Or wait: the install starts by itself when you close the game.', igNow: 'Install now', igWait: 'Wait until it closes',
     rebuildTitle: 'Rebuild the cache of {name}?',
     rebuildText: 'The cache will be built again. The game is unavailable until it finishes.',
     rebuildYes: 'Rebuild',
@@ -3121,6 +3123,7 @@ var MSG = {
     szPart: '{part} {size}', szNa: '{part} n/d', szTotal: 'Total {size}',
     sizesNone: 'Tamaños no disponibles', sizesLoading: 'Cargando tamaños...',
     cancel: 'Cancelar',
+    igTitle: 'Hay un juego en ejecución', igText: '{name} está abierto. Instalar ahora puede provocar tirones o lag en el juego. O espera: la instalación empieza sola cuando lo cierres.', igNow: 'Instalar ahora', igWait: 'Esperar a que se cierre',
     rebuildTitle: '¿Recrear la caché de {name}?',
     rebuildText: 'La caché se creará de nuevo. El juego no estará disponible hasta que termine.',
     rebuildYes: 'Recrear',
@@ -4906,7 +4909,7 @@ function setLang(l, save) {
   if (save !== false) putSettings({ ui_lang: langChoice || '' });
 }
 var state = null, cardsById = {}, filter = 'all', query = '', driveFilter = '', openTid = null, opener = null;
-var confirmFn = null, confirmOpener = null, timer = null, queued = false, pollReq = 0;
+var confirmWait = null, confirmFn = null, confirmCancel = null, confirmOpener = null, timer = null, queued = false, pollReq = 0;
 var logOpen = false, settingsLoaded = false, sizesRequest = 0, modalActionError = '';
 var PS = /PlayStation (?:4|5)\b/i.test(navigator.userAgent || '');
 var ELF = 'http://127.0.0.1:9021/data/martosloader/martosloader.elf';
@@ -5870,6 +5873,7 @@ function flDelete(f) {
 }
 async function flInstall(f) {
   live($('flmsg'), null);
+  if (await installGate() === 'cancel') return;
   try {
     var r = await fetch('/api/install', { method: 'POST', body: f.path });
     if (!r.ok) { var m = (await r.text()) || 'HTTP ' + r.status; live($('flmsg'), function () { return m; }); return; }
@@ -6754,6 +6758,7 @@ $('ns-close').onclick = netSheetClose;
 $('netsheet').onclick = function (e) { if (e.target === this) netSheetClose(); };
 async function instPost(path, body) {
   live($('imsg'), null);
+  if ((path === '/api/install' || path === '/api/install/net') && await installGate() === 'cancel') return false;
   instLoadErr = false;
   var ok = false;
   try {
@@ -7071,6 +7076,7 @@ $('m-install').onclick = async function () {
   var btn = this, g = openTid && findGame(openTid);
   if (!g) return;
   var act = installAction(g);
+  if (act && !act.open && await installGate() === 'cancel') return;
   if (act && !act.open) {
     btn._busy = true;
     btn.disabled = true;
@@ -7199,8 +7205,11 @@ $('m-delete').onclick = function () {
     });
 };
 
+function confirmButtons() { return $('cwait').hidden ? [$('cno'), $('cyes')] : [$('cno'), $('cwait'), $('cyes')]; }
 function closeConfirm() {
   $('confirm').hidden = true;
+  $('cwait').hidden = true;
+  $('cyes').className = 'danger';
   syncInert();
   var back = confirmOpener;
   confirmOpener = null;
@@ -7218,10 +7227,39 @@ function ask(title, message, yes, fn) {
   syncInert();
   $('cno').focus();
 }
-$('cno').onclick = function () { confirmFn = null; closeConfirm(); };
+$('cno').onclick = function () { confirmFn = null; var c = confirmCancel; confirmCancel = null; closeConfirm(); if (c) c(); };
+$('cwait').onclick = function () { var w = confirmWait; confirmFn = confirmCancel = confirmWait = null; closeConfirm(); if (w) w(); };
+// A game runs: ask whether to install now or let the install wait for the game to close. Resolves
+// 'now', 'wait' (the queue's own behaviour: it starts when the game exits) or 'cancel'.
+function installChoice() {
+  var run = state && Array.isArray(state.running) ? state.running : [];
+  if (!run.length) return Promise.resolve('wait');
+  return new Promise(function (resolve) {
+    var g = findGame(run[0]);
+    setText($('ctitle'), t('igTitle'));
+    setText($('ctext'), t('igText', { name: g ? gameName(g) : run[0] }));
+    setText($('cyes'), t('igNow'));
+    setText($('cwait'), t('igWait'));
+    $('cyes').className = 'primary';
+    $('cwait').hidden = false;
+    confirmFn = function () { resolve('now'); };
+    confirmWait = function () { resolve('wait'); };
+    confirmCancel = function () { resolve('cancel'); };
+    confirmOpener = document.activeElement;
+    $('confirm').hidden = false;
+    syncInert();
+    $('cwait').focus();
+  });
+}
+// 'cancel' = nothing was asked; 'now' also tells the console to skip the wait.
+async function installGate() {
+  var c = await installChoice();
+  if (c === 'now') { try { await fetch('/api/install/now', { method: 'POST', body: 'on' }); } catch (e) {} }
+  return c;
+}
 $('cyes').onclick = function () {
   var fn = confirmFn;
-  confirmFn = null;
+  confirmFn = confirmCancel = confirmWait = null;
   closeConfirm();
   if (fn) fn();
 };
@@ -8001,11 +8039,12 @@ document.addEventListener('keydown', function (e) {
   var arrow = /^Arrow/.test(k);
   if (!$('confirm').hidden) {
     if (k === 'Escape' || (k === 'Backspace' && !typing)) { e.preventDefault(); $('cno').click(); return; }
-    if (k === 'Tab') { keepTabInside(e, [$('cno'), $('cyes')]); return; }
+    if (k === 'Tab') { keepTabInside(e, confirmButtons()); return; }
     if (typing && (k === 'ArrowLeft' || k === 'ArrowRight')) return;
     if (arrow && !PS) {
       e.preventDefault();
-      (document.activeElement === $('cno') ? $('cyes') : $('cno')).focus();
+      var cb = confirmButtons(), at = cb.indexOf(document.activeElement);
+      cb[Math.max(0, Math.min(cb.length - 1, at + (k === 'ArrowLeft' || k === 'ArrowUp' ? -1 : 1)))].focus();
     }
     return;
   }
