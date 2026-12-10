@@ -1036,7 +1036,7 @@ fn tile_param_json(port: u16) -> Vec<u8> {
         "titleId": TILE_ID,
         "localizedParameters": {
             "defaultLanguage": "en-US",
-            "en-US": { "titleName": "Kraken Mount" },
+            "en-US": { "titleName": "Martos Loader" },
         },
         "deeplinkUri": format!("http://127.0.0.1:{port}/"),
     });
