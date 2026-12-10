@@ -197,12 +197,12 @@ const HELP: &[(&str, &str)] = &[
     ("ui_scheme", "web UI color scheme: \"abyss\", \"ember\", \"moss\", \"cobalt\", \"dusk\", \"rose\", \"sand\", \"volt\" or \"mono\""),
     ("ui_sidebar_collapsed", "true = the web UI sidebar shows icons only"),
     ("ui_lang", "web UI language: \"\" = the browser's, or en, ru, zh, de, es, fr, ja, pt, it, ko, ar"),
-    ("fan_on", "true = Kraken Mount sets the fan target temperature (/dev/icc_fan; the console's own controller stays on)"),
+    ("fan_on", "true = Martos Loader sets the fan target temperature (/dev/icc_fan; the console's own controller stays on)"),
     ("fan_target", "fan target in degrees C: 50..80 (lower = cooler and louder), or 91 = the console's default"),
     ("fan_scope", "\"games\" = only while a game runs, \"always\" = also in the menu"),
     ("fan_reapply", "true = write the target again every 15 s when the console changed it (it does on app launch and resume)"),
     ("fan_restore_exit", "true = with fan_scope \"games\", write the default back when the game exits"),
-    ("fan_restore_stop", "true = write the default back when Kraken Mount stops"),
+    ("fan_restore_stop", "true = write the default back when Martos Loader stops"),
     ("fan_per_game", "true = use the fan_games targets"),
     ("fan_games", "per-game fan targets: \"PPSA01325=75\" (title id = target, as fan_target)"),
     ("image_sector", "per-image LVD sector size: \"Game.exfat:4096\" (image file name, any case : a power of two 512..1048576); used at its next mount"),
@@ -521,7 +521,7 @@ fn parse(text: &str) -> Settings {
 }
 
 fn render(s: &Settings) -> String {
-    let mut out = String::from("# Kraken Mount settings (TOML). The web UI edits this file.\n");
+    let mut out = String::from("# Martos Loader settings (TOML). The web UI edits this file.\n");
     for &(k, help) in HELP {
         out += &format!("\n# {help}\n");
         match k {

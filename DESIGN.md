@@ -1404,3 +1404,7 @@ Release (`.github/workflows/build.yml`, on a `v*` tag): checkout, the tag must e
 `quer3q/kraken-mount`), version `v<Cargo.toml version>`, `last_update` (`PAYLOADS_DATE`, default today UTC), a
 one-line description, category `Utilities & Tools`, checksum = sha256 of the ELF, author `quer3q`, source and
 details_url. The ELF must be named `kraken-mount.elf`. Written with printf, then parsed back (jq, else `python3 -I`).
+
+## Name
+
+The visible name is "Martos Loader" (home tile `titleName`, web UI, notifications, settings file header, issue report). Internal names stay Kraken (`/data/krakenmount`, `kraken.log`, `KRKN00001`, payload path), so existing data and registrations keep working.

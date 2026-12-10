@@ -182,7 +182,7 @@ fn toast_json(msg: &str, now: u64) -> String {
             "viewData": {
                 "icon": { "type": "Url", "parameters": { "url": TOAST_ICON } },
                 "message": { "body": msg },
-                "subMessage": { "body": "Kraken Mount" },
+                "subMessage": { "body": "Martos Loader" },
             },
             "platformViews": {
                 "previewDisabled": {
