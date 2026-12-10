@@ -2098,7 +2098,7 @@ var MSG = {
     instUpdate: 'Update',
     reinstall: 'Reinstall',
     iQueued: 'Queued',
-    installingPct: 'Installing {p}%', idkDone: 'Installed', idkQueued: '+{n} queued',
+    installingPct: 'Installing {p}%', fAmpr: 'AMPR', ampr_native: 'Native: the console decompresses (its own AMPR)', ampr_plain: 'ampr-emu-ng, plain: the console decompresses; ng only redirects the reads', ampr_pkg: 'ampr-emu-ng, pkg: decompressed by software on the game\'s CPU', ampr_zstd: 'ampr-emu-ng, zstd: decompressed on the game\'s CPU', ampr_lz4: 'ampr-emu-ng, LZ4: decompressed on the game\'s CPU', ampr_own: 'Without ampr-emu-ng: plain files',  idkDone: 'Installed', idkQueued: '+{n} queued',
     installGameFirst: 'Install the game first',
     iCancelled: 'Cancelled',
     installFailedShort: 'Install failed',
@@ -3056,7 +3056,7 @@ var MSG = {
     instUpdate: 'Actualizar',
     reinstall: 'Reinstalar',
     iQueued: 'En cola',
-    installingPct: 'Instalando {p}%', idkDone: 'Instalado', idkQueued: '+{n} en cola',
+    installingPct: 'Instalando {p}%', idkDone: 'Instalado', fAmpr: 'AMPR', ampr_native: 'Nativo: la consola descomprime (su AMPR)', ampr_plain: 'ampr-emu-ng, plain: la consola descomprime; ng solo redirige las lecturas', ampr_pkg: 'ampr-emu-ng, pkg: descomprime por software en la CPU del juego', ampr_zstd: 'ampr-emu-ng, zstd: descomprime en la CPU del juego', ampr_lz4: 'ampr-emu-ng, LZ4: descomprime en la CPU del juego', ampr_own: 'Sin ampr-emu-ng: ficheros sueltos', idkQueued: '+{n} en cola',
     installGameFirst: 'Instala antes el juego',
     iCancelled: 'Cancelado',
     installFailedShort: 'Error al instalar',
@@ -6710,6 +6710,7 @@ function renderModal() {
   // A duplicate uses the library copy's cache: no cache rows.
   var dup = g.status === 'duplicate';
   var rows = [[t(installed ? 'fInstalledOn' : 'fDrive'), driveLabel(g.drive)], [t('fBackport'), backport]];
+  if (g.ampr) rows.push([t('fAmpr'), t('ampr_' + g.ampr), 'wide']);
   if (!dup) rows.push([t('fCacheSize'), fmtSize(g.cache_size)], [t('fCacheBuilt'), fmtTime(g.cache_built)]);
   rows.push([t('fPath'), g.image || g.path || '—', 'mono']);
   if (!dup) rows.push([t('fCachePath'), (state.cache && state.cache.path ? state.cache.path : '/data/krakenmount/caches') + '/' + g.title_id, 'mono']);

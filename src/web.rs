@@ -1188,6 +1188,18 @@ fn api_state(state: &State) -> Vec<u8> {
         } else {
             None
         }.into();
+        // How the game's AMPR reads run: native | plain | pkg | zstd | lz4 | own (the game's files, no ng).
+        let ng_on = v["ng_off"] == false;
+        v["ampr"] = match g.src.kind {
+            Kind::Folder(Packing::Zstd) => "zstd",
+            Kind::Folder(Packing::Lz4) => "lz4",
+            Kind::Folder(Packing::Plain) if ng_on => "plain",
+            Kind::Folder(Packing::Plain) => "own",
+            Kind::Pkg if !installed_row => "pkg",
+            _ if !ng_on => "native",
+            _ if v["ng_plain_off"] == true => "pkg",
+            _ => "plain",
+        }.into();
         v["installed_version"] = have.map(|h| h.0).into();
         // Only the installed row: the Retail badge is the install's, not a .pkg's.
         v["retail"] = (g.src.kind == Kind::Installed && have.is_some_and(|h| h.1)).into();
