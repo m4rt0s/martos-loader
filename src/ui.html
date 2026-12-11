@@ -1012,7 +1012,9 @@ button.close .icon { width: 1.3rem; height: 1.3rem; }
 .instdock.fail .idk-bar span { background: var(--danger); }
 .instdock.ok .idk-bar span { background: var(--ok); }
 .instdock.cancel .idk-bar span { background: var(--muted); }
-.idk-sub { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.idk-sub { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 var(--space-3); font-size: 1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.idk-sub > span { min-width: 0; }
+.idk-sub > span + span { margin-left: auto; text-align: right; }
 .netbtns { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .nltools { margin: var(--space-3) 0 var(--space-4); }
 .settings.wide { max-width: none; }
