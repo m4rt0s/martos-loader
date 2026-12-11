@@ -1441,3 +1441,5 @@ Scrolling the library stays cheap: covers decode off the main thread (not `loadi
 The In progress tab lists the queued installs under the running one, each with a Remove button: `POST /api/install/cancel` with the job id as body takes a queued job out of the queue (its result becomes `cancelled`); an empty body still cancels the running one.
 
 The web UI has a favicon: the app icon at 64 px, 64 colours (about 1.5 KB), inlined in `src/ui.html` as a `data:` URI (no extra route).
+
+Network library: a base `.pkg` that is a debug FPKG is also opened as a package tree over SMB (`netlib::dlc_emu`); with the dlc_emu libraries in `fakelib/` or a root `dlc_emu.ini` its row gets `dlc_emu: {lib, ini, dlc: [{id, state}]}` (`[PSAC]` = installed, `[PSAL]` = licence only). The game sheet shows a tag and the content ids. Cached folder rows carry `v` (`ROW_VERSION`); an older cache is read again.

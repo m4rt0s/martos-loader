@@ -2213,6 +2213,8 @@ var MSG = {
     scanDepth: 'Scan depth, folder levels below a scan root (1-5)',
     autoRemoveMissing: 'Remove a game from the home screen when its source is missing',
     cleanJunk: 'Delete macOS/Windows junk files when scanning (._*, .DS_Store, Thumbs.db, desktop.ini)',
+    nsDlcEmu: 'Emulated DLC: {n} ({i} installed)',
+    nsDlcLib: 'DLC emulator included',
     scanOff: 'Disable scanning',
     scanOffHint: 'Until Martos Loader restarts. No new games are added, the ones already on the home screen stay. If a USB game does not start after rest mode or a USB replug, turn scanning back on.',
     autoRemoveDelay: 'Remove after missing for, seconds (1-86400)',
@@ -3174,6 +3176,8 @@ var MSG = {
     scanDepth: 'Profundidad de búsqueda, niveles de carpetas bajo una raíz de escaneo (1-5)',
     autoRemoveMissing: 'Quitar un juego de la pantalla de inicio si falta su origen',
     cleanJunk: 'Borrar archivos basura de macOS/Windows al escanear (._*, .DS_Store, Thumbs.db, desktop.ini)',
+    nsDlcEmu: 'DLC emulados: {n} ({i} instalados)',
+    nsDlcLib: 'Incluye emulador de DLC',
     scanOff: 'Desactivar el escaneo',
     scanOffHint: 'Hasta que Martos Loader se reinicie. No se añaden juegos nuevos, los que ya están en la pantalla de inicio se quedan. Si un juego del USB no se inicia tras el modo de reposo o al reconectar el USB, vuelve a activar el escaneo.',
     autoRemoveDelay: 'Quitar tras faltar durante, segundos (1-86400)',
@@ -6786,6 +6790,8 @@ function renderNetSheet() {
       var v = nlPkgView(p), row = el('div', 'bprow'), name = el('div', 'bpname');
       name.appendChild(el('b', null, p.name || p.file));
       name.appendChild(el('span', null, [p.version ? 'v' + p.version : '', fmtSize(p.size)].filter(Boolean).join(' · ')));
+      var de = p.dlc_emu;
+      if (de) name.appendChild(el('span', 'tag green', de.dlc && de.dlc.length ? t('nsDlcEmu', { n: de.dlc.length, i: de.dlc.filter(function (d) { return d.state === 'installed'; }).length }) : t('nsDlcLib')));
       row.appendChild(name);
       var b = el('button', 'small' + (v.failed ? ' danger' : ' primary'), v.text);
       b.type = 'button'; b.setAttribute('data-path', p.path);
@@ -6793,6 +6799,7 @@ function renderNetSheet() {
       b.onclick = function () { nsInstall(p); };
       row.appendChild(b);
       panel.appendChild(row);
+      if (de && de.dlc && de.dlc.length) panel.appendChild(el('div', 'nsnote', de.dlc.map(function (d) { return d.id.replace(/^[A-Z]{2}\d{4}-PPSA\d{5}_\d\d-/, '') + (d.state === 'installed' ? ' ✓' : ''); }).join(' · ')));
       if (!v.st && !v.done && !(k === 'base' && st !== 'new')) todo.push(p);
     });
   });

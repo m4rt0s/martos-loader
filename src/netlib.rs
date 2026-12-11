@@ -10,6 +10,9 @@ const DIR: &str = "/data/martosloader/netlib";
 /// The cache is written again after this many folders (a scan cut short keeps what it did).
 const SAVE_EVERY: usize = 10;
 
+/// Version of the cached rows: a folder cached with another one is read again (2 = `dlc_emu`).
+const ROW_VERSION: u32 = 2;
+
 /// What a running scan shows.
 #[derive(Clone, Default)]
 struct Progress {
@@ -108,13 +111,13 @@ pub fn view(id: &str) -> Value {
                     let file = p["file"].as_str().unwrap_or_default();
                     let path = if folder.is_empty() { file.to_string() } else { format!("{folder}/{file}") };
                     json!({"file": file, "path": path, "size": p["size"], "mtime": p["mtime"], "kind": p["kind"], "version": p["version"],
-                        "name": p["name"], "content_id": p["content_id"]})
+                        "name": p["name"], "content_id": p["content_id"], "dlc_emu": p["dlc_emu"]})
                 })
                 .collect();
             games.push(json!({
                 "id": format!("{folder}|{tid}"), "folder": folder, "title_id": tid, "name": head["name"],
                 "version": head["version"], "mtime": pkgs.iter().map(|p| p["mtime"].as_i64().unwrap_or(0)).chain(f["dir_mtime"].as_i64()).max().unwrap_or(0), "size": pkgs.iter().map(|p| p["size"].as_u64().unwrap_or(0)).sum::<u64>(),
-                "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "cover": std::fs::metadata(cover_path(id, &tid)).is_ok_and(|m| m.len() > 0),
+                "dlc_emu": head["dlc_emu"], "has_base": pkgs.iter().any(|p| p["kind"] == "base"), "cover": std::fs::metadata(cover_path(id, &tid)).is_ok_and(|m| m.len() > 0),
                 "pkgs": rows,
             }));
         }
@@ -180,13 +183,56 @@ fn signature(files: &[PkgFile]) -> String {
     files.iter().map(|(n, s, m)| format!("{n}:{s}:{m}")).collect::<Vec<_>>().join("|")
 }
 
+/// A package on the share as a martos_loader_pkg reader.
+struct Remote<'a>(&'a crate::smb::SmbFile);
+
+impl martos_loader_pkg::PRead for Remote<'_> {
+    fn pread(&self, off: u64, buf: &mut [u8]) -> Result<usize, martos_loader_pkg::Error> {
+        let n = (self.0.len().saturating_sub(off)).min(buf.len() as u64) as usize;
+        crate::scan::ReadAt::read_full(self.0, &mut buf[..n], off).map_err(|e| martos_loader_pkg::Error::Io(e.raw_os_error().unwrap_or(-1)))?;
+        Ok(n)
+    }
+}
+
+/// The emulated DLC a debug FPKG carries: `{lib, ini, dlc: [{id, state}]}`, None when it has none (or is no FPKG tree).
+/// `lib` = the dlc_emu libraries in fakelib/ (or fakelib2/); `ini` = a root dlc_emu.ini, whose `[PSAC]` sections (installed, with a
+/// mount_point) and `[PSAL]` sections (only the licence) list the content ids.
+fn dlc_emu(f: &crate::smb::SmbFile) -> Option<Value> {
+    let io = Remote(f);
+    let p = martos_loader_pkg::Pkg::open(&io, f.len()).ok()?;
+    let lib = ["fakelib/", "fakelib2/"].iter().any(|d| p.files().any(|e| !e.is_dir && e.path.eq_ignore_ascii_case(&format!("{d}libSceAppContent.sprx"))));
+    let ini = p.lookup("dlc_emu.ini").filter(|e| e.size <= 1 << 20);
+    let mut dlc = Vec::new();
+    if let Some(e) = &ini {
+        let mut buf = vec![0u8; e.size as usize];
+        let n = p.read_at(&io, e, 0, &mut buf).ok()?;
+        buf.truncate(n);
+        let mut state = "";
+        for line in String::from_utf8_lossy(&buf).lines() {
+            let line = line.trim();
+            if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                state = match s { "PSAC" => "installed", "PSAL" => "licence", _ => "" };
+            } else if let (Some(id), false) = (line.strip_prefix("content_id="), state.is_empty()) {
+                dlc.push(json!({"id": id.trim(), "state": state}));
+            }
+        }
+    }
+    (lib || ini.is_some()).then(|| json!({"lib": lib, "ini": ini.is_some(), "dlc": dlc}))
+}
+
 /// Classifies one package over SMB: its row, or None when it is no PS5 package.
 fn read_pkg(id: &str, path: &str, file: &str, size: u64, mtime: i64) -> Result<Option<Value>, String> {
     let f = crate::shares::open_path(id, path)?;
     let class = scan::class_from(&f, f.len()).map_err(|e| format!("{path}: {e}"))?;
     Ok(class.map(|(kind, content_id, title_id, name, version)| {
-        json!({"file": file, "size": size, "mtime": mtime, "kind": kind_name(kind), "content_id": content_id,
-            "title_id": title_id, "name": name, "version": version})
+        let mut row = json!({"file": file, "size": size, "mtime": mtime, "kind": kind_name(kind), "content_id": content_id,
+            "title_id": title_id, "name": name, "version": version});
+        if kind == PkgKind::Base {
+            if let Some(d) = dlc_emu(&f) {
+                row["dlc_emu"] = d;
+            }
+        }
+        row
     }))
 }
 
@@ -240,7 +286,7 @@ fn run(id: &str) -> Result<(), String> {
             p.current = folder.clone();
         });
         let sig = signature(&files);
-        if let Some(o) = old.get(&folder).filter(|o| o["sig"] == sig.as_str()) {
+        if let Some(o) = old.get(&folder).filter(|o| o["sig"] == sig.as_str() && o["v"] == ROW_VERSION) {
             ensure_covers(id, &root, &folder, o["pkgs"].as_array().map_or(&[][..], Vec::as_slice));
             let mut o = o.clone();
             o["dir_mtime"] = json!(dir_mtime);
@@ -262,7 +308,7 @@ fn run(id: &str) -> Result<(), String> {
             // A folder that failed to read is left out (and read again next scan).
             if ok {
                 ensure_covers(id, &root, &folder, &pkgs);
-                folders.insert(folder, json!({"sig": sig, "dir_mtime": dir_mtime, "pkgs": pkgs}));
+                folders.insert(folder, json!({"v": ROW_VERSION, "sig": sig, "dir_mtime": dir_mtime, "pkgs": pkgs}));
             } else {
                 failed += 1;
             }
