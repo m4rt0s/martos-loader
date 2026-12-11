@@ -48,6 +48,8 @@ pub struct Settings {
     pub low_space_gb: u64,
     /// SMP auto_remove_missing_games: unregister a title whose source is gone this long.
     pub auto_remove_missing: bool,
+    /// true = the scan deletes macOS/Windows junk files (`._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`) it finds in the folders it lists.
+    pub clean_junk: bool,
     pub auto_remove_delay_secs: u64,
     pub notify: bool,
     /// Write /data/martosloader/martosloader.log (the payload's stdout always gets the lines).
@@ -142,6 +144,7 @@ impl Default for Settings {
             scan_depth: 2,
             low_space_gb: 20,
             auto_remove_missing: true,
+            clean_junk: false,
             auto_remove_delay_secs: 300,
             notify: true,
             log: true,
@@ -188,6 +191,7 @@ const HELP: &[(&str, &str)] = &[
     ("scan_depth", "levels below each scan root the scan looks into, 1..5 (SMP scan_depth: 1 = the root's entries, 2 = also those of its subfolders; a drive root such as /mnt/usb0 goes one level less)"),
     ("low_space_gb", "warn when /data free space is below this"),
     ("auto_remove_missing", "true = remove a title from the home screen when its source is missing for auto_remove_delay_seconds (the cache stays; not while a game runs, not with DLC in /user/addcont/<TID>)"),
+    ("clean_junk", "true = the scan deletes macOS/Windows junk files (._*, .DS_Store, Thumbs.db, ehthumbs.db, desktop.ini) in the folders of the scan roots it lists; irreversible, off by default"),
     ("auto_remove_delay_seconds", "how long a source must stay missing before auto_remove_missing removes its title, 1..86400"),
     ("notify", "true = system toasts"),
     ("log", "true = write /data/martosloader/martosloader.log (starts over past 1 MiB)"),
@@ -303,6 +307,7 @@ fn set(s: &mut Settings, key: &str, v: &str) -> Result<(), String> {
         },
         "low_space_gb" => s.low_space_gb = num(v)?,
         "auto_remove_missing" => s.auto_remove_missing = flag(v)?,
+        "clean_junk" => s.clean_junk = flag(v)?,
         "auto_remove_delay_seconds" => match num(v)? {
             n @ 1..=86400 => s.auto_remove_delay_secs = n,
             n => return Err(format!("{n} not in 1..86400")),
@@ -569,6 +574,7 @@ fn render(s: &Settings) -> String {
             "scan_depth" => out += &format!("{k} = {}\n", s.scan_depth),
             "low_space_gb" => out += &format!("{k} = {}\n", s.low_space_gb),
             "auto_remove_missing" => out += &format!("{k} = {}\n", s.auto_remove_missing),
+            "clean_junk" => out += &format!("{k} = {}\n", s.clean_junk),
             "auto_remove_delay_seconds" => out += &format!("{k} = {}\n", s.auto_remove_delay_secs),
             "notify" => out += &format!("{k} = {}\n", s.notify),
             "log" => out += &format!("{k} = {}\n", s.log),
@@ -676,6 +682,7 @@ pub fn to_json(s: &Settings) -> Value {
         "scan_depth": s.scan_depth,
         "low_space_gb": s.low_space_gb,
         "auto_remove_missing": s.auto_remove_missing,
+        "clean_junk": s.clean_junk,
         "auto_remove_delay_seconds": s.auto_remove_delay_secs,
         "notify": s.notify,
         "log": s.log,

@@ -525,6 +525,14 @@ fn claim_installed<T>(seen: &mut HashMap<String, (u8, Option<usize>)>, games: &m
     }
 }
 
+/// `clean_junk` setting, read by `list` (set before each scan pass).
+pub static CLEAN_JUNK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Files macOS and Windows leave behind: AppleDouble `._*`, `.DS_Store`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`.
+fn is_junk(name: &str) -> bool {
+    name.starts_with("._") || matches!(name.to_ascii_lowercase().as_str(), ".ds_store" | "thumbs.db" | "ehthumbs.db" | "desktop.ini")
+}
+
 /// Last logged scan error per path.
 static LOGGED: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
 
@@ -540,8 +548,12 @@ fn list(dir: &Path, result: &mut ScanResult) -> Option<Vec<PathBuf>> {
         }
     };
     let mut paths = Vec::new();
+    let clean = CLEAN_JUNK.load(std::sync::atomic::Ordering::Relaxed);
     for entry in entries {
         match entry {
+            Ok(entry) if clean && is_junk(&entry.file_name().to_string_lossy()) && entry.file_type().is_ok_and(|t| t.is_file()) => {
+                let _ = fs::remove_file(entry.path());
+            }
             Ok(entry) if entry.file_name().to_string_lossy().starts_with('.') => {}
             Ok(entry) => paths.push(entry.path()),
             Err(e) => scan_error(result, dir.to_path_buf(), e),

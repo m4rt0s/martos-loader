@@ -1151,6 +1151,7 @@ fn main() {
         fan::sync(&state);
         state.busy.store(true, Ordering::SeqCst);
         let roots = storage::scan_roots(&s.scan_paths);
+        scan::CLEAN_JUNK.store(s.clean_junk, Ordering::Relaxed);
         let r = scan::scan(&roots, &s.exclude, &s.include, &|t| s.backports && s.backport_on.iter().any(|b| b == t), s.stability_wait_secs, s.scan_depth, install::busy_tid().as_deref(), &|t| s.ng_installed(t), &|t| s.ng_pkg_on.iter().any(|b| b == t));
         let scan_ms = pass.elapsed().as_millis();
         if state.game_running() || shutdown::stopping() {
