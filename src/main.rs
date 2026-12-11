@@ -1039,7 +1039,8 @@ fn main() {
         toast(&s, &i18n::port_busy(i18n::lang(), web::PORT));
         return;
     };
-    toast(&s, i18n::started(i18n::lang()));
+    // Logged only: a toast at every start piles up in the console's notification list.
+    log!("{}", i18n::started(i18n::lang()));
     install_bundled_ampr();
     prepare_ampr();
     update::spawn_check();
