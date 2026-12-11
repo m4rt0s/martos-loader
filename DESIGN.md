@@ -205,6 +205,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `scan_depth` | 2 | folder levels the scan looks into below each scan root (1..5, SMP `scan_depth`: 1 = the root's entries, 2 = also those of its subfolders); a drive root (`/mnt/usbN`, `/mnt/extN`) goes one level less, so the default reads nothing below a drive root; a change rescans |
 | `low_space_gb` | 20 | warn when `/data` free space is below this |
 | `auto_remove_missing` | true | remove a title from the home screen when its source stays missing for `auto_remove_delay_seconds` (the cache stays; see Flow) |
+| `clean_junk` | false | the scan deletes macOS/Windows junk files (`._*`, `.DS_Store`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`; files only) in the folders of the scan roots it lists; irreversible; local drives only, not the NAS |
 | `auto_remove_delay_seconds` | 300 | how long a source must stay missing before `auto_remove_missing` removes its title (1..86400) |
 | `notify` | true | system toasts |
 | `log` | true | write `/data/martosloader/martosloader.log` (stdout always gets the lines) |
@@ -906,7 +907,7 @@ pub struct Settings { pub scan_paths: Vec<String>, pub exclude: Vec<String>, pub
   pub ampr_installed: bool, pub ampr_installed_on: Vec<String>, pub ampr_installed_off: Vec<String>, pub install_delete_source: bool, pub add_emulators: bool,
   pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub backport_on: Vec<String>, pub ng_pkg_on: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
   pub backports: bool, pub scan_interval_secs: u64, pub stability_wait_secs: u64, pub scan_depth: u8, pub low_space_gb: u64,
-  pub auto_remove_missing: bool, pub auto_remove_delay_secs: u64, pub notify: bool, pub log: bool, pub debug: bool, pub web_ui: String,
+  pub auto_remove_missing: bool, pub clean_junk: bool, pub auto_remove_delay_secs: u64, pub notify: bool, pub log: bool, pub debug: bool, pub web_ui: String,
   pub ui_theme: String, pub ui_scheme: String, pub ui_sidebar_collapsed: bool, pub ui_lang: String,
   pub fan_on: bool, pub fan_target: u8, pub fan_scope: String, pub fan_reapply: bool, pub fan_restore_exit: bool,
   pub fan_restore_stop: bool, pub fan_per_game: bool, pub fan_games: Vec<String>, pub image_sector: Vec<String> }

@@ -1941,6 +1941,7 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
     <label class="row"><span class="lbl" data-i18n="stabilityWait">Wait for a copy to finish, seconds (0-3600, 0 = off)</span><input type="number" id="f_stability_wait_seconds" min="0" max="3600"></label>
     <label class="row"><span class="lbl" data-i18n="scanDepth">Scan depth, folder levels below a scan root (1-5)</span><input type="number" id="f_scan_depth" min="1" max="5"></label>
     <label class="row"><span class="lbl" data-i18n="autoRemoveMissing">Remove a game from the home screen when its source is missing</span><input type="checkbox" id="f_auto_remove_missing"></label>
+    <label class="row"><span class="lbl" data-i18n="cleanJunk">Delete macOS/Windows junk files when scanning (._*, .DS_Store, Thumbs.db, desktop.ini)</span><input type="checkbox" id="f_clean_junk"></label>
     <label class="row"><span class="lbl" data-i18n="autoRemoveDelay">Remove after missing for, seconds (1-86400)</span><input type="number" id="f_auto_remove_delay_seconds" min="1" max="86400"></label>
     <label class="row"><span class="lbl" data-i18n="lowSpaceGb">Low space warning, GB</span><input type="number" id="f_low_space_gb" min="0"></label>
     <label class="row"><span class="lbl" data-i18n="backports">Apply backports</span><input type="checkbox" id="f_backports"></label>
@@ -2211,6 +2212,7 @@ var MSG = {
     stabilityWait: 'Wait for a copy to finish, seconds (0-3600, 0 = off)',
     scanDepth: 'Scan depth, folder levels below a scan root (1-5)',
     autoRemoveMissing: 'Remove a game from the home screen when its source is missing',
+    cleanJunk: 'Delete macOS/Windows junk files when scanning (._*, .DS_Store, Thumbs.db, desktop.ini)',
     scanOff: 'Disable scanning',
     scanOffHint: 'Until Martos Loader restarts. No new games are added, the ones already on the home screen stay. If a USB game does not start after rest mode or a USB replug, turn scanning back on.',
     autoRemoveDelay: 'Remove after missing for, seconds (1-86400)',
@@ -3171,6 +3173,7 @@ var MSG = {
     stabilityWait: 'Esperar a que termine la copia, segundos (0-3600, 0 = desactivado)',
     scanDepth: 'Profundidad de búsqueda, niveles de carpetas bajo una raíz de escaneo (1-5)',
     autoRemoveMissing: 'Quitar un juego de la pantalla de inicio si falta su origen',
+    cleanJunk: 'Borrar archivos basura de macOS/Windows al escanear (._*, .DS_Store, Thumbs.db, desktop.ini)',
     scanOff: 'Desactivar el escaneo',
     scanOffHint: 'Hasta que Martos Loader se reinicie. No se añaden juegos nuevos, los que ya están en la pantalla de inicio se quedan. Si un juego del USB no se inicia tras el modo de reposo o al reconectar el USB, vuelve a activar el escaneo.',
     autoRemoveDelay: 'Quitar tras faltar durante, segundos (1-86400)',
@@ -7468,7 +7471,7 @@ function moveInBanner(btn, key) {
 }
 
 // ---- chunk 3: settings, log, views, keys ----
-var BOOLS = ['inject_ampr', 'ampr_installed', 'add_emulators', 'ampr_auto_update', 'install_delete_source', 'backports', 'auto_remove_missing', 'notify', 'log', 'debug'];
+var BOOLS = ['inject_ampr', 'ampr_installed', 'add_emulators', 'ampr_auto_update', 'install_delete_source', 'backports', 'auto_remove_missing', 'clean_junk', 'notify', 'log', 'debug'];
 var NUMS = ['scan_interval_seconds', 'stability_wait_seconds', 'scan_depth', 'auto_remove_delay_seconds', 'low_space_gb'];
 var settingsRequest = 0;
 function fillSettings(v) {
