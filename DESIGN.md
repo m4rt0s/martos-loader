@@ -205,7 +205,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `scan_depth` | 2 | folder levels the scan looks into below each scan root (1..5, SMP `scan_depth`: 1 = the root's entries, 2 = also those of its subfolders); a drive root (`/mnt/usbN`, `/mnt/extN`) goes one level less, so the default reads nothing below a drive root; a change rescans |
 | `low_space_gb` | 20 | warn when `/data` free space is below this |
 | `auto_remove_missing` | true | remove a title from the home screen when its source stays missing for `auto_remove_delay_seconds` (the cache stays; see Flow) |
-| `clean_junk` | false | the scan deletes macOS/Windows junk files (`._*`, `.DS_Store`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`; files only) in the folders of the scan roots it lists; irreversible; local drives only, not the NAS |
+| `clean_junk` | true | the scan deletes macOS/Windows junk files (`._*`, `.DS_Store`, `Thumbs.db`, `ehthumbs.db`, `desktop.ini`; files only) in the folders of the scan roots it lists; irreversible; local drives only, not the NAS |
 | `auto_remove_delay_seconds` | 300 | how long a source must stay missing before `auto_remove_missing` removes its title (1..86400) |
 | `notify` | true | system toasts |
 | `log` | true | write `/data/martosloader/martosloader.log` (stdout always gets the lines) |
