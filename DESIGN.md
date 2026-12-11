@@ -454,6 +454,7 @@ remount; a forced rebuild waits), purge waits for `paused` (it would empty the m
 cache (a purge cut short keeps its request and finishes in a later pass), and everything else
 gated on `paused` (self-update, `/api/quit`, the install queue, web delete/hide/uninstall/eject, `/api/state` `paused`)
 still waits. ponytail: the UI banner says paused while such a pass runs.
+The "Martos Loader started" message is only logged (no toast), so it does not pile up in the console's notification list.
 Toasts: `sceNotificationSend` system toast (dump-forge/SMP JSON, icon `/user/data/martosloader/notify-icon.png`),
 the old `sceKernelSendNotificationRequest` only as fallback. Toast texts (`src/i18n.rs`) follow the console language
 (`sceSystemServiceParamGetInt` lang, read per toast; SMP's 31 console languages in 27 texts: en ru zh zh-Hant de es fr ja pt it ko ar nl fi sv da no pl tr cs hu el ro th vi id uk; en-GB/es-419/fr-CA/pt-PT use en/es/fr/pt), English when it
