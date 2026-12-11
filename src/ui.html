@@ -2215,6 +2215,7 @@ var MSG = {
     cleanJunk: 'Delete macOS/Windows junk files when scanning (._*, .DS_Store, Thumbs.db, desktop.ini)',
     nsDlcEmu: 'Emulated DLC: {n} ({i} installed)',
     nsDlcLib: 'DLC emulator included',
+    nsDlcOther: 'Some entries belong to another title or region (⚠)',
     scanOff: 'Disable scanning',
     scanOffHint: 'Until Martos Loader restarts. No new games are added, the ones already on the home screen stay. If a USB game does not start after rest mode or a USB replug, turn scanning back on.',
     autoRemoveDelay: 'Remove after missing for, seconds (1-86400)',
@@ -3178,6 +3179,7 @@ var MSG = {
     cleanJunk: 'Borrar archivos basura de macOS/Windows al escanear (._*, .DS_Store, Thumbs.db, desktop.ini)',
     nsDlcEmu: 'DLC emulados: {n} ({i} instalados)',
     nsDlcLib: 'Incluye emulador de DLC',
+    nsDlcOther: 'Algunas entradas son de otro título o región (⚠)',
     scanOff: 'Desactivar el escaneo',
     scanOffHint: 'Hasta que Martos Loader se reinicie. No se añaden juegos nuevos, los que ya están en la pantalla de inicio se quedan. Si un juego del USB no se inicia tras el modo de reposo o al reconectar el USB, vuelve a activar el escaneo.',
     autoRemoveDelay: 'Quitar tras faltar durante, segundos (1-86400)',
@@ -6799,7 +6801,8 @@ function renderNetSheet() {
       b.onclick = function () { nsInstall(p); };
       row.appendChild(b);
       panel.appendChild(row);
-      if (de && de.dlc && de.dlc.length) panel.appendChild(el('div', 'nsnote', de.dlc.map(function (d) { return d.id.replace(/^[A-Z]{2}\d{4}-PPSA\d{5}_\d\d-/, '') + (d.state === 'installed' ? ' ✓' : ''); }).join(' · ')));
+      if (de && de.dlc && de.dlc.some(function (d) { return d.other_title; })) panel.appendChild(el('div', 'nsnote', t('nsDlcOther')));
+      if (de && de.dlc && de.dlc.length) panel.appendChild(el('div', 'nsnote', de.dlc.map(function (d) { return d.id.replace(/^[A-Z]{2}\d{4}-PPSA\d{5}_\d\d-/, '') + (d.state === 'installed' ? ' ✓' : '') + (d.other_title ? ' ⚠' : ''); }).join(' · ')));
       if (!v.st && !v.done && !(k === 'base' && st !== 'new')) todo.push(p);
     });
   });

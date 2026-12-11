@@ -197,23 +197,28 @@ impl martos_loader_pkg::PRead for Remote<'_> {
 /// The emulated DLC a debug FPKG carries: `{lib, ini, dlc: [{id, state}]}`, None when it has none (or is no FPKG tree).
 /// `lib` = the dlc_emu libraries in fakelib/ (or fakelib2/); `ini` = a root dlc_emu.ini, whose `[PSAC]` sections (installed, with a
 /// mount_point) and `[PSAL]` sections (only the licence) list the content ids.
-fn dlc_emu(f: &crate::smb::SmbFile) -> Option<Value> {
+fn dlc_emu(f: &crate::smb::SmbFile, title_id: &str) -> Option<Value> {
     let io = Remote(f);
     let p = martos_loader_pkg::Pkg::open(&io, f.len()).ok()?;
     let lib = ["fakelib/", "fakelib2/"].iter().any(|d| p.files().any(|e| !e.is_dir && e.path.eq_ignore_ascii_case(&format!("{d}libSceAppContent.sprx"))));
     let ini = p.lookup("dlc_emu.ini").filter(|e| e.size <= 1 << 20);
-    let mut dlc = Vec::new();
+    let mut dlc: Vec<Value> = Vec::new();
     if let Some(e) = &ini {
         let mut buf = vec![0u8; e.size as usize];
         let n = p.read_at(&io, e, 0, &mut buf).ok()?;
         buf.truncate(n);
-        let mut state = "";
+        // One section per entitlement: [PSAC]/[PSCONS] with download_status=INSTALLED are installed content, [PSAL]/[PSGD] licences.
+        let mut section = false;
         for line in String::from_utf8_lossy(&buf).lines() {
             let line = line.trim();
-            if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                state = match s { "PSAC" => "installed", "PSAL" => "licence", _ => "" };
-            } else if let (Some(id), false) = (line.strip_prefix("content_id="), state.is_empty()) {
-                dlc.push(json!({"id": id.trim(), "state": state}));
+            if line.starts_with('[') {
+                section = true;
+            } else if let (Some(id), true) = (line.strip_prefix("content_id="), section) {
+                dlc.push(json!({"id": id.trim(), "state": "licence", "other_title": !id.contains(title_id)}));
+            } else if line.starts_with("download_status=INSTALLED") || line.starts_with("mount_point=") {
+                if let Some(d) = dlc.last_mut() {
+                    d["state"] = json!("installed");
+                }
             }
         }
     }
@@ -228,7 +233,7 @@ fn read_pkg(id: &str, path: &str, file: &str, size: u64, mtime: i64) -> Result<O
         let mut row = json!({"file": file, "size": size, "mtime": mtime, "kind": kind_name(kind), "content_id": content_id,
             "title_id": title_id, "name": name, "version": version});
         if kind == PkgKind::Base {
-            if let Some(d) = dlc_emu(&f) {
+            if let Some(d) = dlc_emu(&f, &title_id) {
                 row["dlc_emu"] = d;
             }
         }
