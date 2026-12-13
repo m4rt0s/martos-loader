@@ -2049,6 +2049,9 @@ html.kbd .card:focus .info h3, html.kbd .card:focus .info p, .card:hover .info h
       <label class="row m-row" id="m-ng-row" hidden><span><span class="lbl" data-i18n="ngLbl">ampr-emu-ng</span>
         <span class="hint" id="m-ng-hint" data-i18n="ngHint">On: the game runs through ampr-emu-ng. Off: the console's own AMPR.</span></span>
         <input type="checkbox" id="m-ng"></label>
+      <label class="row m-row" id="m-mount-row" hidden><span><span class="lbl" data-i18n="mountLbl">Mount</span>
+        <span class="hint" data-i18n="mountHint">On: the .pkg is built and put on the home screen. Off: it only stays listed, to install it; nothing is mounted, so it never shows up twice next to the install.</span></span>
+        <input type="checkbox" id="m-mount"></label>
       <label class="row m-row" id="m-ngplain-row" hidden><span><span class="lbl" data-i18n="ngPlainLbl">Console decompression</span>
         <span class="hint" data-i18n="ngPlainHint">On: ampr-emu-ng only redirects reads and the console decompresses the game, leaving the game&#39;s CPU free. Off: ampr-emu-ng reads the app.pkg and decompresses it on the game&#39;s CPU, without the console&#39;s license check.</span></span>
         <input type="checkbox" id="m-ngplain"></label>
@@ -2166,6 +2169,7 @@ var MSG = {
     pkgLibLbl: 'Game\'s own fakelib', pkgLibHint: 'Loads the patches that come inside the installed pkg (DLC emulator, its own PlayGo). Turn off only if the game won\'t start with them.',
     gameBpLbl: 'Backport for this game', gameBpHint: 'Uses the backports folder found for this game: its files replace the game\'s at launch. Off by default.',
     ngLbl: 'ampr-emu-ng', ngHint: 'On: the game runs through ampr-emu-ng. Off: the console\'s own AMPR.',
+    mountLbl: 'Mount', mountHint: 'On: the .pkg is built and put on the home screen. Off: it only stays listed, to install it; nothing is mounted, so it never shows up twice next to the install.', stUnmounted: 'Not mounted',
     ngPlainLbl: 'Console decompression', ngPlainHint: 'On: ampr-emu-ng only redirects reads and the console decompresses the game, leaving the game\'s CPU free. Off: ampr-emu-ng reads the app.pkg and decompresses it on the game\'s CPU, without the console\'s license check.',
     ngForcedHint: 'Always on: this installed game carries its own ampr emulator (fakelib/libSceAmpr.sprx inside its package) and runs only through ampr-emu-ng. To run it natively, rebuild the package without the fakelib folder and install it again.',
     ngFolderHint: 'Turn off if the game closes right after the ampr-emu-ng notice.',
@@ -3132,6 +3136,7 @@ var MSG = {
     pkgLibLbl: 'Parches del propio juego (fakelib)', pkgLibHint: 'Carga los parches que trae el pkg instalado (emulador de DLC, su propio PlayGo). Desactívalo solo si el juego no arranca con ellos.',
     gameBpLbl: 'Backport de este juego', gameBpHint: 'Usa la carpeta backports encontrada para este juego: sus archivos sustituyen a los del juego al arrancarlo. Desactivado por defecto.',
     ngLbl: 'ampr-emu-ng', ngHint: 'Activado: el juego se ejecuta con ampr-emu-ng. Desactivado: el AMPR de la propia consola.',
+    mountLbl: 'Montar', mountHint: 'Activado: el .pkg se prepara y sale en la pantalla de inicio. Desactivado: solo queda en la lista para instalarlo; no se monta, así que nunca aparece duplicado junto a la instalación.', stUnmounted: 'Sin montar',
     ngPlainLbl: 'Descompresión de la consola', ngPlainHint: 'Activado: ampr-emu-ng solo redirige las lecturas y la consola descomprime el juego, sin gastar CPU del juego. Desactivado: ampr-emu-ng lee el app.pkg y lo descomprime en la CPU del juego, sin la comprobación de licencia de la consola.',
     ngForcedHint: 'Siempre activado: este juego instalado trae su propio emulador ampr (fakelib/libSceAmpr.sprx dentro del paquete) y solo funciona con ampr-emu-ng. Para ejecutarlo de forma nativa, vuelve a crear el paquete sin la carpeta fakelib e instálalo de nuevo.',
     ngFolderHint: 'Desactívalo si el juego se cierra justo después del aviso de ampr-emu-ng.',
@@ -4983,7 +4988,7 @@ function restoreNav() {
   saveNav();
 }
 function kindLabel(kind) { return kind.key ? t(kind.key) : kind.label; }
-var LABEL = { pending: 'stPending', checking: 'stChecking', building: 'stBuilding', ready: 'stReady', error: 'stError', duplicate: 'stDuplicate' };
+var LABEL = { pending: 'stPending', checking: 'stChecking', building: 'stBuilding', ready: 'stReady', error: 'stError', duplicate: 'stDuplicate', unmounted: 'stUnmounted' };
 function statusLabel(s) { return t(LABEL[s] || LABEL.pending); }
 
 function el(tag, cls, value) {
@@ -7057,7 +7062,7 @@ function renderModal() {
   if (!pg._busy) pg.checked = !g.playgo_off;
   pg.disabled = !!pg._busy || g.status === 'duplicate' || g.status === 'building';
   // Console decompression (ng plain mode), the game's own fakelib (installed debug FPKG only) and backport switches: null hides them.
-  [['m-ngplain', 'ng_plain_off'], ['m-pkglib', 'pkg_fakelib_off'], ['m-bp', 'backport_off']].forEach(function (x) {
+  [['m-mount', 'mount_off'], ['m-ngplain', 'ng_plain_off'], ['m-pkglib', 'pkg_fakelib_off'], ['m-bp', 'backport_off']].forEach(function (x) {
     var box = $(x[0]), off = g[x[1]];
     $(x[0] + '-row').hidden = retail || off === null || off === undefined;
     if (!box._busy) box.checked = !off;
@@ -7247,6 +7252,7 @@ $('m-panel').addEventListener('scroll', updateMore);
 window.addEventListener('resize', updateMore);
 $('m-more').onclick = function () { var pn = $('m-panel'); pn.scrollTop = pn.scrollHeight; };
 $('m-pkglib').onchange = function () { postSwitch(this, 'pkgfakelib', 'pkg_fakelib_off'); };
+$('m-mount').onchange = function () { postSwitch(this, 'pkgmount', 'mount_off'); };
 $('m-ngplain').onchange = function () { postSwitch(this, 'ngplain', 'ng_plain_off'); };
 $('m-bp').onchange = function () { postSwitch(this, 'backport', 'backport_off'); };
 $('m-delete').onclick = function () {

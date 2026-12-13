@@ -2,6 +2,7 @@
 
 // ponytail: ampr_index keeps two unused format constants.
 #![allow(dead_code)]
+#![recursion_limit = "256"]
 
 #[macro_use]
 mod sys;
@@ -416,6 +417,27 @@ fn finish(
             first
         }
     }
+}
+
+/// A .pkg listed in `pkg_nomount`: whatever this run mounted of it comes down (never an install of the console's),
+/// and its entry shows "unmounted".
+fn leave_unmounted(state: &State, src: &Source, registered: &mut HashSet<String>) {
+    let tid = &src.title_id;
+    if !state.running.lock().unwrap().contains(tid) && register::is_ours(tid).is_ok() {
+        match register::unmount_title(tid).and_then(|()| register::uninstall(tid)) {
+            Ok(()) => {
+                register::forget(tid);
+                state.titles.lock().unwrap().remove(tid);
+                log!("{tid}: Mount is off for {}: unmounted and off the home screen", src.path.display());
+            }
+            Err(e) => {
+                log!("{tid}: Mount is off for {}: {e}; retried next pass", src.path.display());
+                return;
+            }
+        }
+    }
+    registered.remove(tid);
+    state.update(&src.path, |g| g.status = "unmounted");
 }
 
 /// Replaces the UI's game list with the scan; a listed source keeps its whole entry (every field), a
@@ -1228,6 +1250,11 @@ fn main() {
                 scan::excluded(src.origin(), &cur.exclude, &cur.include)
             };
             if out {
+                continue;
+            }
+            // A .pkg kept unmounted (the game sheet's Mount switch): listed to install, never built or registered.
+            if src.kind == Kind::Pkg && !scan::installed_pkg(src) && state.settings.lock().unwrap().pkg_nomount.contains(&src.title_id) {
+                leave_unmounted(&state, src, &mut registered);
                 continue;
             }
             process(&state, &s, src, &mut registered, &mut failed, &mut staged);

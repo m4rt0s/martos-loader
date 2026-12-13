@@ -199,6 +199,7 @@ A flat TOML subset: `key = value` with strings, `true`/`false`, integers and arr
 | `backports` | true | apply `<scan root>/backports/<TID>*` to the titles in `backport_on` |
 | `backport_on` | [] | array of title ids whose backport is applied (with `backports`); any other title's backport is left alone. Per game from the game sheet (`POST /api/backport/<TID>`, shown when a backport is found); a change rebuilds the cache (the stamp's "backport") |
 | `ng_pkg_on` | [] | array of title ids of internal debug FPKG installs that run ng in its pkg mode (a pkg source from `app.pkg`: ng decompresses its Kraken blocks on the game's CPU, cores 0-5). Any other debug FPKG install that runs ng (`ampr_installed`, or its `app.pkg` carries its own ampr: `scan::own_ampr`) stays `Kind::Installed` with ng in its fakelib and no `kraken.image`, so ng runs in plain mode and the console decompresses (`cache::installed_ng`). Per game from the game sheet (`POST /api/ngplain/<TID>`, on = plain); a change switches the kind and rebuilds the cache |
+| `pkg_nomount` | [] | array of title ids of `.pkg` files (not console installs) kept unmounted: the scan still lists them (status `unmounted`, Install button kept) but `main.rs` never builds or registers them, and `leave_unmounted` takes down what this run had mounted of one (only a registration of ours, `register::is_ours`). Per game from the game sheet's Mount switch (`POST /api/pkgmount/<TID>`), for a pkg copied to a drive to be installed so it does not show twice next to the install. The cache already built stays |
 | `pkg_fakelib_off` | [] | array of title ids of internal debug FPKG installs whose `app.pkg` fakelib does not go into the cache's `fakelib/` (see Cache, Installed). Per game from the game sheet (`POST /api/pkgfakelib/<TID>`); a change rebuilds the cache (the stamp's "fakelib") |
 | `scan_interval_seconds` | 10 | scan loop period (1..3600) |
 | `stability_wait_seconds` | 10 | skip a source changed less than this many seconds ago (still being copied) (0..3600, 0 = off) |
@@ -905,7 +906,7 @@ pub const CONFIG_PATH: &str = "/data/martosloader/config.toml";
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings { pub scan_paths: Vec<String>, pub exclude: Vec<String>, pub include: Vec<String>, pub inject_ampr: bool,
   pub ampr_installed: bool, pub ampr_installed_on: Vec<String>, pub ampr_installed_off: Vec<String>, pub install_delete_source: bool, pub add_emulators: bool,
-  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub backport_on: Vec<String>, pub ng_pkg_on: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
+  pub playgo_off: Vec<String>, pub overlay_off: Vec<String>, pub pkg_fakelib_off: Vec<String>, pub pkg_nomount: Vec<String>, pub backport_on: Vec<String>, pub ng_pkg_on: Vec<String>, pub ampr_off: Vec<String>, pub ampr_auto_update: bool,
   pub backports: bool, pub scan_interval_secs: u64, pub stability_wait_secs: u64, pub scan_depth: u8, pub low_space_gb: u64,
   pub auto_remove_missing: bool, pub clean_junk: bool, pub auto_remove_delay_secs: u64, pub notify: bool, pub log: bool, pub debug: bool, pub web_ui: String,
   pub ui_theme: String, pub ui_scheme: String, pub ui_sidebar_collapsed: bool, pub ui_lang: String,
@@ -1133,6 +1134,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   registered: bool (`register::registered`: staged param.json files and the TID in app.db's tbl_contentinfo, query cached while app.db's stamp holds, see Registered check),
   mounted: bool (`/system_ex/app/<TID>` is a mount point, one mount table per request), source_present: bool (the source path exists),
   overlay_off: bool (listed in `overlay_off` and a folder or installed source),
+  mount_off: bool|null (a `.pkg` file that is not an install: listed in `pkg_nomount`; null elsewhere),
   pkg_fakelib_off: bool|null (listed in `pkg_fakelib_off`; null unless `cache::pkg_fakelib_switch`),
   backport_off: bool|null (not in `backport_on`; null unless `backports` is on and a backport is found, `scan::backport_found` from the first root),
   ng_plain_off: bool|null (listed in `ng_pkg_on`; null unless an internal debug FPKG install that runs ng),
@@ -1161,6 +1163,7 @@ answers, and two copies would scan at once. The install fails and its marker mea
   title, 400 for any other body.
 - `POST /api/ngplain/<TID>`, body exactly `on` or `off` -> removes the title from / adds it to `ng_pkg_on` (on = ng plain
   mode, the console decompresses); as `/api/playgo` (`post_title_switch`), logs `<TID>: console decompression on|off`, 204.
+- `POST /api/pkgmount/<TID>`, body `on` or `off` -> removes the title from / adds it to `pkg_nomount` (on = mounted); `post_title_switch`, logs `<TID>: pkg mount on|off`, 204. The next pass unmounts it.
 - `POST /api/pkgfakelib/<TID>` and `POST /api/backport/<TID>`, body exactly `on` or `off` -> removes the title from /
   adds it to `pkg_fakelib_off` (on = the app.pkg fakelib is used), adds it to / removes it from `backport_on`; as
   `/api/playgo` (`post_title_switch`), logs `<TID>: pkg fakelib|backport on|off`, 204; 404 / 400 as `/api/playgo`.
