@@ -261,7 +261,7 @@ checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 
 [[package]]
 name = "martos-loader"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "libc",
  "martos-loader-pkg",
