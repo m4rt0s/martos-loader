@@ -813,7 +813,6 @@ fn route(state: &Arc<State>, head: &str, body: &[u8], loopback: bool) -> Reply {
         }
         ("POST", p) if p.starts_with("/api/playgo/") => post_playgo(state, &p["/api/playgo/".len()..], body),
         ("POST", p) if p.starts_with("/api/ngplain/") => post_title_switch(state, &p["/api/ngplain/".len()..], body, "console decompression", true, |s| &mut s.ng_pkg_on),
-        ("POST", p) if p.starts_with("/api/pkgmount/") => post_title_switch(state, &p["/api/pkgmount/".len()..], body, "pkg mount", true, |s| &mut s.pkg_nomount),
         ("POST", p) if p.starts_with("/api/pkgfakelib/") => post_title_switch(state, &p["/api/pkgfakelib/".len()..], body, "pkg fakelib", true, |s| &mut s.pkg_fakelib_off),
         ("POST", p) if p.starts_with("/api/backport/") => post_title_switch(state, &p["/api/backport/".len()..], body, "backport", false, |s| &mut s.backport_on),
         ("POST", p) if p.starts_with("/api/ng/") => post_ng(state, &p["/api/ng/".len()..], body),
@@ -919,9 +918,6 @@ fn post_settings(state: &Arc<State>, body: &[u8]) -> Reply {
     }
     if v.get("ng_pkg_on").is_none() {
         s.ng_pkg_on.clone_from(&file.ng_pkg_on);
-    }
-    if v.get("pkg_nomount").is_none() {
-        s.pkg_nomount.clone_from(&file.pkg_nomount);
     }
     let sent_overlay = v.get("overlay_off").is_some();
     if !sent_overlay {
@@ -1226,8 +1222,6 @@ fn api_state(state: &State) -> Vec<u8> {
         let debug_install = crate::scan::installed_pkg(&g.src) || crate::cache::pkg_fakelib_switch(&g.src);
         let runs_ng = crate::scan::installed_pkg(&g.src) || crate::cache::installed_ng(&g.src, &settings);
         v["ng_plain_off"] = (debug_install && runs_ng).then(|| settings.ng_pkg_on.contains(&g.src.title_id)).into();
-        // The Mount switch: a .pkg file that is not an install (null elsewhere); off = listed in `pkg_nomount`.
-        v["mount_off"] = (g.src.kind == Kind::Pkg && !crate::scan::installed_pkg(&g.src)).then(|| settings.pkg_nomount.contains(&g.src.title_id)).into();
         v["pkg_fakelib_off"] = crate::cache::pkg_fakelib_switch(&g.src).then(|| settings.pkg_fakelib_off.contains(&g.src.title_id)).into();
         // The backport switch: only when a backport exists (scanned, or found with the switch off) and `backports` is on.
         let bp_on = settings.backport_on.contains(&g.src.title_id);
